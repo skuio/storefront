@@ -164,6 +164,18 @@ describe('predeploy payments verdict', () => {
     assert.ok(absent.problems.some((p) => p.includes('has no SESSION_SECRET')))
   })
 
+  it("a staging env without its own routes inherits production's, and is refused", async () => {
+    const noRoutes = PROD_WRANGLER.replace(/"routes": \[\{ "pattern": "new\.lambo\.example", "custom_domain": true \}\],\n/, '')
+    const staging = deployTarget(store(noRoutes), 'staging')
+    assert.equal(staging.inheritedRoutes, true)
+    assert.deepEqual(staging.hosts, ['www.lambo.example', 'lambo.example'])
+    const v = await paymentsVerdict(staging, io({ secrets: { ...fullSecrets({ STRIPE_SECRET_KEY: key('sk', 'test') }), MAIL_PROVIDER: 'console' } }))
+    assert.ok(v.problems.some((p) => p.includes('declares no "routes"')))
+    const shared = deployTarget(store(PROD_WRANGLER.replace('"pattern": "new.lambo.example"', '"pattern": "www.lambo.example"')), 'staging')
+    const v2 = await paymentsVerdict(shared, io({ secrets: { ...fullSecrets({ STRIPE_SECRET_KEY: key('sk', 'test') }), MAIL_PROVIDER: 'console' } }))
+    assert.ok(v2.problems.some((p) => p.includes('share www.lambo.example')))
+  })
+
   it('the staging Worker must hold test keys only', async () => {
     const staging = deployTarget(store(), 'staging')
     const testKeys = { ...fullSecrets({ STRIPE_SECRET_KEY: key('sk', 'test') }), MAIL_PROVIDER: 'console' }

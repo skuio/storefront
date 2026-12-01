@@ -2,6 +2,12 @@
  * What a deploy targets, and whether its payments are live (SKU-9165). Shared by predeploy.mjs,
  * secrets-push.mjs, verify-live.mjs and launch-check.mjs. Node built-ins only.
  *
+ * Wrangler environments do NOT inherit vars or bindings, but they DO inherit `routes` / `route` when the
+ * environment omits them. A staging block without its own routes therefore deploys onto production's
+ * routes (2026-12-01: a staging deploy moved a custom domain off a production Worker and only failed on
+ * the zone routes because production held them). deployTarget mirrors that inheritance, and the
+ * payments verdict refuses a non-production Worker that inherits routes or shares a host with production.
+ *
  * Two Workers per store (wrangler.jsonc):
  *   production  top level        the live domain's routes only, live processor keys, the production D1
  *   staging     env.staging      new.<domain> / preview, STORE_PREVIEW=1, test keys, its own D1
@@ -95,7 +101,11 @@ export function deployTarget(root, envName = targetEnv()) {
   const block = envName ? top.env?.[envName] : top
   if (!block) throw new Error(`${read.file} has no env.${envName}; add it (see the template's wrangler.jsonc) or deploy without --env`)
   const name = block.name ?? (envName ? `${top.name}-${envName}` : top.name)
-  const hosts = [...new Set((block.routes ?? []).map(routeHost).filter(Boolean))]
+  const own = block.routes ?? (block.route ? [block.route] : null)
+  const inheritedRoutes = envName !== null && own === null && !!(top.routes ?? top.route)
+  const routes = own ?? (envName ? (top.routes ?? (top.route ? [top.route] : [])) : [])
+  const hosts = [...new Set(routes.map(routeHost).filter(Boolean))]
+  const productionHosts = envName ? [...new Set((top.routes ?? (top.route ? [top.route] : [])).map(routeHost).filter(Boolean))] : null
   return {
     env: envName,
     production: envName === null,
@@ -104,6 +114,10 @@ export function deployTarget(root, envName = targetEnv()) {
     hosts,
     /** Hosts a buyer can reach: anything routed that is not a workers.dev / local preview. */
     realHosts: hosts.filter((h) => !isPreviewHost(h)),
+    /** An environment with no routes of its own runs on the top level's (wrangler inherits them). */
+    inheritedRoutes,
+    /** For an environment: the production Worker's hosts, which it must never share. */
+    productionHosts,
     vars: block.vars ?? {},
     d1: (block.d1_databases ?? [])[0] ?? null,
     secretsFile: join(root, envName ? `.${envName}-secrets.json` : '.prod-secrets.json'),
@@ -231,6 +245,12 @@ export async function paymentsVerdict(t, io) {
   const rel = io.secretsFileName
   const problems = []
   const notes = []
+
+  if (!t.production) {
+    if (t.inheritedRoutes) problems.push(`env.${t.env} declares no "routes", so wrangler would deploy it onto production's routes (${t.hosts.join(', ')}); give it its own routes (or "routes": [])`)
+    const shared = t.hosts.filter((h) => (t.productionHosts ?? []).includes(h))
+    if (!t.inheritedRoutes && shared.length) problems.push(`env.${t.env} and production share ${shared.join(', ')}; one host belongs to one Worker`)
+  }
 
   if (routed) {
     if (!secrets) {
