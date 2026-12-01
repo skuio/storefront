@@ -342,6 +342,7 @@ export class QuotesService {
         discountCode: null,
         discountPartner: null,
         commission: 0,
+        appliedDiscount: null,
         createdEvent: { quote_id: quote.id },
       })
     } catch (error) {

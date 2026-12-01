@@ -1,9 +1,9 @@
 import { checkAddressFormat } from '../address'
 import { MAX_CART_LINES } from '../cart'
-import { commissionAmount, discountAmount, findDiscount, normalizeDiscountCode, quantityTier, type DiscountCode, type QuantityDiscount } from '../discounts'
+import { commissionAmount, discountAmount, findDiscount, normalizeDiscountCode, publicDiscount, quantityLabel, quantityTier, type DiscountCode, type QuantityDiscount } from '../discounts'
 import type { DbStatement } from '../db/driver'
 import { regionForCountry, shippingForRegion, type ShippingOption } from '../shipping'
-import type { Address, Order } from '../types'
+import type { Address, AppliedDiscount, Order } from '../types'
 import type { CatalogService } from './catalog'
 import type { StoreContext } from './context'
 import { newId, randomToken } from './crypto'
@@ -83,6 +83,8 @@ export interface PricedOrderSpec {
   discountCode: string | null
   discountPartner: string | null
   commission: number
+  /** Which discount priced `discount`; null when nothing was taken off. */
+  appliedDiscount: AppliedDiscount | null
   /** Extra fields for the order's `created` event. */
   createdEvent: Record<string, unknown>
 }
@@ -205,6 +207,7 @@ export class CheckoutService {
       discountCode: quote.discountCode ? normalizeDiscountCode(quote.discountCode.code) : null,
       discountPartner: quote.discountCode?.partner ?? null,
       commission: quote.commission,
+      appliedDiscount: appliedDiscount(quote),
       createdEvent: {
         ...(quote.discountCode ? { discount_code: normalizeDiscountCode(quote.discountCode.code) } : {}),
         ...(quote.quantityTier ? { quantity_tier: quote.quantityTier.minQuantity } : {}),
@@ -233,9 +236,9 @@ export class CheckoutService {
         .prepare(
           `INSERT INTO orders (id, number, status, payment_status, currency, subtotal, shipping, tax, discount, total, customer_id, email,
              shipping_address_json, billing_address_json, shipping_method_code, shipping_method_name, notes, metadata_json, access_key, created_at, updated_at,
-             discount_code, discount_partner, partner_commission)
+             discount_code, discount_partner, partner_commission, discount_type, discount_label, discount_percent)
            VALUES (?, (SELECT MAX(COALESCE(MAX(number), 0) + 1, ?) FROM orders), 'pending_payment', 'unpaid', ?, ?, ?, ?, ?, ?, (SELECT id FROM customers WHERE email = ?), ?,
-             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
           orderId,
@@ -259,7 +262,10 @@ export class CheckoutService {
           now,
           spec.discountCode,
           spec.discountPartner,
-          spec.commission
+          spec.commission,
+          spec.appliedDiscount?.type ?? null,
+          spec.appliedDiscount?.label ?? null,
+          spec.appliedDiscount?.percentOff ?? null
         ),
       ...spec.lines.map((l, i) =>
         db
@@ -286,6 +292,16 @@ export function checkShippingAddress(address: Address | null | undefined, detail
   else shipTo.country = shipTo.country.toUpperCase()
   if (shipTo.country) Object.assign(details, checkAddressFormat(shipTo))
   return shipTo
+}
+
+/** The discount that priced a quote, as the order records it: the tier when it won, else the code. */
+function appliedDiscount(quote: Quote): AppliedDiscount | null {
+  if (quote.discount <= 0) return null
+  if (quote.quantityTier) return { type: 'quantity', label: quantityLabel(quote.quantityTier), percentOff: quote.quantityTier.percentOff }
+  if (quote.discountCode) {
+    return { type: 'code', label: publicDiscount(quote.discountCode, quote.currency).label, percentOff: quote.discountCode.percentOff ?? null }
+  }
+  return null
 }
 
 function clampQuantity(n: number, max: number): number {

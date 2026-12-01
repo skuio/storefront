@@ -547,6 +547,16 @@ components:
         tax: { $ref: '#/components/schemas/Money' }
         discount: { $ref: '#/components/schemas/Money' }
         discount_code: { type: [string, 'null'], description: The store discount code priced into the order (upper case). Partner attribution and commission are not exposed. }
+        applied_discount:
+          type: [object, 'null']
+          description: >-
+            Which discount priced `discount` (0.14.0+). Null when nothing was taken off. `discount_code` stays set for
+            attribution even when a quantity tier won, so read the type from here. `label` and `percent_off` are null
+            on orders placed before 0.14.0.
+          properties:
+            type: { type: string, enum: [code, quantity], description: '`code`: a discount code. `quantity`: a quantity tier, applied with no code.' }
+            label: { type: [string, 'null'], description: 'What the buyer saw, e.g. "Two-miner pack — save 5%".' }
+            percent_off: { type: [number, 'null'], description: Percent off the merchandise subtotal; null for a fixed-amount code. }
         total: { $ref: '#/components/schemas/Money' }
         customer: { type: object, properties: { id: { type: string }, email: { type: string }, name: { type: [string, 'null'] }, phone: { type: [string, 'null'] } } }
         shipping_address: { $ref: '#/components/schemas/Address' }

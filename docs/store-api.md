@@ -138,6 +138,8 @@ watermark by a minute and de-duplicate by `id`.
     "livemode": true
   },
   "currency": "USD", "subtotal": {…}, "shipping": {…}, "tax": {…}, "discount": {…}, "total": {…},
+  "discount_code": null,
+  "applied_discount": { "type": "quantity", "label": "Two-miner pack — save 5%", "percent_off": 5 },
   "customer": { "id": "cus_…", "email": "…", "name": "…", "phone": "…" },
   "shipping_address": { "name", "line1", "line2", "city", "state", "postal_code", "country" },
   "billing_address": null,
@@ -152,6 +154,13 @@ watermark by a minute and de-duplicate by `id`.
 `number` is the human order number the buyer sees, with the store's `orders.numberPrefix` (`"VLD4200"`;
 plain `"1042"` without a prefix). New numbers start at `orders.numberStart` (default 1001) or one above the
 highest order on file, whichever is larger. Address orders by `id`, never by `number`.
+
+`applied_discount` (0.14.0+) says which discount priced `discount`, so an operations system can name it instead of
+showing a bare amount: `type` is `code` (a discount code) or `quantity` (a quantity tier, applied with no code),
+`label` is what the buyer saw, and `percent_off` is the percent off the merchandise subtotal (`null` for a
+fixed-amount code). It is `null` when nothing was taken off. A code and a tier never stack, and `discount_code`
+stays set for attribution even when the tier won, so read the type from here, not from `discount_code`. Orders
+placed before 0.14.0 carry the `type` with `label` and `percent_off` null.
 
 Order status: `pending_payment | paid | processing | partially_fulfilled | fulfilled | cancelled | refunded`.
 

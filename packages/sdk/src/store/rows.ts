@@ -43,6 +43,9 @@ export interface OrderRow {
   discount_code: string | null
   discount_partner: string | null
   partner_commission: number
+  discount_type?: string | null
+  discount_label?: string | null
+  discount_percent?: number | null
 }
 
 export interface OrderLineRow {
@@ -147,6 +150,10 @@ export function rowToOrder(r: OrderRow, lines: OrderLineRow[], fulfillments: Ful
     tax: money(r.tax),
     discount: money(r.discount),
     discountCode: r.discount_code ?? null,
+    appliedDiscount:
+      r.discount_type === 'code' || r.discount_type === 'quantity'
+        ? { type: r.discount_type, label: r.discount_label ?? null, percentOff: r.discount_percent ?? null }
+        : null,
     partner: r.discount_partner ? { id: r.discount_partner, commission: money(r.partner_commission ?? 0) } : null,
     total: money(r.total),
     customer: { id: r.customer_id, email: r.email, name: r.customer_name, phone: r.customer_phone },
