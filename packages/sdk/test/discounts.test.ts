@@ -1,6 +1,8 @@
 import { isAutomatedVisit } from '../src/store/partners'
 import { describe, expect, it } from 'vitest'
 import { defineStorefront, discountAmount, findDiscount, flatRate, freeShipping, type DiscountCode } from '../src'
+import { serializeOrder } from '../src/api/serialize'
+import { migrateSqlite, storefrontMigrations } from '../src/db/sqlite'
 import { config, placeOrder, rig, seed } from './helpers'
 
 const codes: DiscountCode[] = [
@@ -54,6 +56,7 @@ describe('discount codes', () => {
     expect(order.discount.amount).toBe(10990)
     expect(order.total.amount).toBe(98910)
     expect(order.discountCode).toBe('PODCAST')
+    expect(order.appliedDiscount).toEqual({ type: 'code', label: '10% off', percentOff: 10 })
     expect(order.partner).toEqual({ id: 'orbit-show', commission: { amount: 14837, currency: 'usd' } })
 
     // Unpaid orders are not the partner's business.
@@ -72,6 +75,7 @@ describe('discount codes', () => {
     // A code without a partner discounts but attributes nothing.
     const plain = await placeOrder(store, { discountCode: 'TENOFF' })
     expect([plain.discount.amount, plain.partner]).toEqual([1000, null])
+    expect(plain.appliedDiscount).toEqual({ type: 'code', label: '$10 off', percentOff: null })
   })
 
   it('refuses a code that is not valid rather than dropping it', async () => {
@@ -97,16 +101,39 @@ describe('discount codes', () => {
     await seed(store)
     const one = await placeOrder(store, { items: [{ sku: 'VDCTOYTAC9504', quantity: 1 }] })
     expect(one.discount.amount).toBe(0)
+    expect(one.appliedDiscount).toBeNull()
     const two = await placeOrder(store, { items: [{ sku: 'VDCTOYTAC9504', quantity: 2 }] })
     expect(two.discount.amount).toBe(Math.round(219800 * 0.05))
+    // No code: the tier names the discount, so an operations system can show more than a bare amount.
+    expect(two.discountCode).toBeNull()
+    expect(two.appliedDiscount).toEqual({ type: 'quantity', label: 'Buy 2+, save 5%', percentOff: 5 })
+    expect(serializeOrder(two).applied_discount).toEqual({ type: 'quantity', label: 'Buy 2+, save 5%', percent_off: 5 })
     // 2 units: the 10% code beats the 5% tier.
     const twoCode = await placeOrder(store, { items: [{ sku: 'VDCTOYTAC9504', quantity: 2 }], discountCode: 'PODCAST' })
     expect(twoCode.discount.amount).toBe(21980)
+    expect(twoCode.appliedDiscount?.type).toBe('code')
     // 3 units: the 20% tier beats the code, but the partner still gets the order — on what was charged.
     const three = await placeOrder(store, { items: [{ sku: 'VDCTOYTAC9504', quantity: 3 }], discountCode: 'PODCAST' })
     expect(three.discount.amount).toBe(65940)
     expect(three.discountCode).toBe('PODCAST')
+    // The code stays for attribution, but the tier priced it.
+    expect(three.appliedDiscount).toEqual({ type: 'quantity', label: 'Buy 3+, save 20%', percentOff: 20 })
     expect(three.partner?.commission.amount).toBe(Math.round((329700 - 65940) * 0.15))
+  })
+
+  it('backfills the discount type on orders placed before 0012 from the created event', async () => {
+    const { store, db } = rig({}, withCodes)
+    await seed(store)
+    const tier = await placeOrder(store, { items: [{ sku: 'VDCTOYTAC9504', quantity: 3 }], discountCode: 'PODCAST' })
+    const code = await placeOrder(store, { discountCode: 'TENOFF' })
+    const none = await placeOrder(store, { items: [{ sku: 'VDCTOYTAC9504', quantity: 1 }] })
+    // Roll the database back to before the migration, then apply it again.
+    for (const c of ['discount_type', 'discount_label', 'discount_percent']) db.raw.exec(`ALTER TABLE orders DROP COLUMN ${c}`)
+    db.raw.prepare(`DELETE FROM _storefront_migrations WHERE name = '0012_order_discount_detail.sql'`).run()
+    expect(migrateSqlite(db.raw, storefrontMigrations())).toEqual(['0012_order_discount_detail.sql'])
+    expect((await store.orders.get(tier.id))?.appliedDiscount).toEqual({ type: 'quantity', label: null, percentOff: null })
+    expect((await store.orders.get(code.id))?.appliedDiscount).toEqual({ type: 'code', label: null, percentOff: null })
+    expect((await store.orders.get(none.id))?.appliedDiscount).toBeNull()
   })
 
   it('validates quantity tiers', () => {

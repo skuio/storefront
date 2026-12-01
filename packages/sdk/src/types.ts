@@ -197,6 +197,16 @@ export interface ShippingMethod {
   name: string
 }
 
+/** The discount that priced an order. */
+export interface AppliedDiscount {
+  /** `code`: a discount code the buyer entered. `quantity`: a quantity tier, applied with no code. */
+  type: 'code' | 'quantity'
+  /** What the buyer saw, e.g. "Two-miner pack — save 5%". Null on an order placed before 0.14.0. */
+  label: string | null
+  /** Percent off the merchandise subtotal; null for a fixed-amount code (and on orders placed before 0.14.0). */
+  percentOff: number | null
+}
+
 export interface Order {
   id: string
   /** Human order number, e.g. "1042". Sequential from 1001. */
@@ -210,6 +220,12 @@ export interface Order {
   discount: Money
   /** The store discount code priced into this order (upper case), or null. */
   discountCode: string | null
+  /**
+   * Which discount priced `discount` and what the buyer saw it called; null when nothing was taken off. A code and a
+   * quantity tier never stack, and `discountCode` stays set for attribution even when the tier won. Filled by every
+   * store read; optional so an Order built by hand still type-checks.
+   */
+  appliedDiscount?: AppliedDiscount | null
   /** The partner the code attributes this order to, and the commission owed at the rate in force when it was placed. */
   partner: { id: string; commission: Money } | null
   total: Money

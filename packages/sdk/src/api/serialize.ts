@@ -96,6 +96,12 @@ export interface ApiOrder {
   discount: ApiMoney
   /** The store discount code the buyer used, upper case. Partner and commission stay in the store. */
   discount_code: string | null
+  /**
+   * Which discount priced `discount` (0.14.0+): `code` or `quantity` (a quantity tier, no code), with the label the
+   * buyer saw and the percent off the merchandise subtotal. Null when nothing was taken off. `discount_code` stays
+   * set for attribution even when a tier won, so read the type from here.
+   */
+  applied_discount: { type: 'code' | 'quantity'; label: string | null; percent_off: number | null } | null
   total: ApiMoney
   customer: { id: string; email: string; name: string | null; phone: string | null }
   shipping_address: ApiAddress
@@ -258,6 +264,7 @@ export function serializeOrder(o: Order, numberPrefix = '', options: SerializeOr
     tax: money(o.tax),
     discount: money(o.discount),
     discount_code: o.discountCode,
+    applied_discount: o.appliedDiscount ? { type: o.appliedDiscount.type, label: o.appliedDiscount.label, percent_off: o.appliedDiscount.percentOff } : null,
     total: money(o.total),
     customer: { id: o.customer.id, email: o.customer.email, name: o.customer.name, phone: o.customer.phone },
     shipping_address: address(o.shippingAddress) ?? { name: null, line1: null, line2: null, city: null, state: null, postal_code: null, country: null },

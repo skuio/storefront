@@ -18,7 +18,7 @@ import { SessionsService } from './sessions'
 
 export const STORE_PLATFORM_VERSION = '2.2.0'
 /** The `@skuio/storefront` package version, reported as `sdk_version` by `GET /health`. A test keeps it equal to package.json. */
-export const SDK_VERSION = '0.13.0'
+export const SDK_VERSION = '0.14.0'
 
 export interface StoreOptions {
   db: Database
