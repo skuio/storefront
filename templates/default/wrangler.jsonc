@@ -37,10 +37,12 @@
   "env": {
     "staging": {
       // Its own Worker (wrangler deploys it as this name), secrets, routes and database. Wrangler
-      // environments do not inherit routes, vars or bindings: everything it needs is declared here.
+      // environments do not inherit vars or bindings, but DO inherit routes when "routes" is left out:
+      // keep "routes" here even when empty, or a staging deploy lands on production's domain.
       "name": "my-store-staging",
       "vars": { "STORE_PREVIEW": "1" },
-      // "routes": [{ "pattern": "new.example.com", "custom_domain": true }],
+      "routes": [],
+      // e.g. "routes": [{ "pattern": "new.example.com", "custom_domain": true }],
       "d1_databases": [
         {
           "binding": "DB",
