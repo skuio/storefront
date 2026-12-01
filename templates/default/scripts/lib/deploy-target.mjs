@@ -274,10 +274,13 @@ export async function paymentsVerdict(t, io) {
   }
 
   if (routed) {
-    const health = await io.health(t.realHosts[0])
-    if (health?.body?.payments?.stripe?.livemode === false) {
-      problems.push(`the Worker now serving ${t.realHosts[0]} answers Stripe TEST mode: its STRIPE_SECRET_KEY secret is a test key; run \`npm run secrets:push\` with the live key first`)
-    } else if (!health) notes.push(`${t.realHosts[0]}/api/health did not answer (first deploy, or code older than the health block); \`npm run verify:live\` checks it after the deploy`)
+    // Every routed host: one Worker may serve several, and the first route is often a staging host.
+    for (const host of t.realHosts) {
+      const health = await io.health(host)
+      if (health?.body?.payments?.stripe?.livemode === false) {
+        problems.push(`the Worker now serving ${host} answers Stripe TEST mode: its STRIPE_SECRET_KEY secret is a test key; run \`npm run secrets:push\` with the live key first`)
+      } else if (!health) notes.push(`${host}/api/health did not answer (first deploy, or code older than the health block); \`npm run verify:live\` checks it after the deploy`)
+    }
   }
 
   const summary = routed
