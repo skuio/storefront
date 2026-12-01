@@ -153,6 +153,15 @@ describe('predeploy payments verdict', () => {
     assert.ok(unreadable.problems.some((p) => p.includes('could not be read')))
   })
 
+  it('"@worker" counts as present but is never readable; a Stripe key cannot be "@worker"', async () => {
+    const declared = await paymentsVerdict(prod(), io({ secrets: fullSecrets({ SESSION_SECRET: '@worker', STRIPE_WEBHOOK_SECRET: '@worker' }), resolve: undefined }))
+    assert.deepEqual(declared.problems.filter((p) => p.includes('SESSION_SECRET') || p.includes('WEBHOOK')), [])
+    const stripe = await paymentsVerdict(prod(), io({ secrets: fullSecrets({ STRIPE_SECRET_KEY: '@worker' }), resolve: undefined }))
+    assert.ok(stripe.problems.some((p) => p.includes('STRIPE_SECRET_KEY is "@worker"')))
+    const absent = await paymentsVerdict(prod(), io({ secrets: fullSecrets({ SESSION_SECRET: '@worker' }), workerSecretNames: () => Object.keys(fullSecrets()).filter((k) => k !== 'SESSION_SECRET') }))
+    assert.ok(absent.problems.some((p) => p.includes('has no SESSION_SECRET')))
+  })
+
   it('the staging Worker must hold test keys only', async () => {
     const staging = deployTarget(store(), 'staging')
     const testKeys = { ...fullSecrets({ STRIPE_SECRET_KEY: key('sk', 'test') }), MAIL_PROVIDER: 'console' }

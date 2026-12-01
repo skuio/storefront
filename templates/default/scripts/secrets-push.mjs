@@ -16,7 +16,7 @@ import { execFileSync } from 'node:child_process'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
-import { deployTarget, isOpRef, npx, readSecretsFile, resolveSecret, wranglerEnv } from './lib/deploy-target.mjs'
+import { deployTarget, isOpRef, isWorkerOnly, npx, readSecretsFile, resolveSecret, wranglerEnv, WORKER_ONLY } from './lib/deploy-target.mjs'
 
 const argv = process.argv.slice(2)
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
@@ -35,13 +35,21 @@ const names = (onlyArg ? onlyArg.split(',').map((s) => s.trim()) : Object.keys(s
 
 const values = {}
 const unreadable = []
+const workerOnly = []
 for (const name of names) {
   if (!(name in secrets)) die(`${name} is not in ${rel}`)
+  if (isWorkerOnly(secrets[name])) {
+    // Never send the marker: it would overwrite the real secret on the Worker.
+    if (onlyArg) die(`${name} is "${WORKER_ONLY}" in ${rel}: it lives only on the Worker; put a value or op:// reference in the file to push it`)
+    workerOnly.push(name)
+    continue
+  }
   const value = resolveSecret(name, secrets)
   if (value === null) unreadable.push(`${name}${isOpRef(secrets[name]) ? ' (op read failed)' : ''}`)
   else values[name] = value
 }
 if (unreadable.length) die(`could not read: ${unreadable.join(', ')}`)
+if (workerOnly.length) console.log(`secrets: left alone (${WORKER_ONLY}, kept on the Worker only): ${workerOnly.join(', ')}`)
 
 if ('STRIPE_SECRET_KEY' in values || 'STRIPE_PUBLISHABLE_KEY' in values) {
   const require = createRequire(join(root, 'package.json'))

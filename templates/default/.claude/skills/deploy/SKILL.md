@@ -33,6 +33,10 @@ post-deploy checks — with that host's commands.
    npm run secrets:push                       # production Worker
    npm run secrets:push -- --env staging      # staging Worker
    ```
+   A secret that exists only on the Worker (set long ago, in no vault) is declared
+   as `"@worker"`: it counts as present, predeploy still requires it on the
+   Worker, and `secrets:push` never sends it. Stripe keys can't be `@worker`.
+   `OP_BIN=<path>` picks a vault's own `op` wrapper.
    It sends everything in one `wrangler secret bulk` over stdin, prints names
    only, and **refuses a Stripe key in the wrong mode**: live keys on a routed
    production Worker, test keys on staging. Generate `STORE_API_KEY` and

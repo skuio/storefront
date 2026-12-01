@@ -10,7 +10,10 @@
  * Secrets files (gitignored, one per Worker): `.prod-secrets.json` and `.staging-secrets.json`, a flat
  * JSON object NAME → value. A value may be an `op://vault/item/field` 1Password reference, resolved with
  * `op read` only when needed and never printed; keeping references there means the file holds no secret.
- * `npm run secrets:push` sends the resolved values to the Worker.
+ * `OP_BIN` names another `op` (a vault's own wrapper). A value of "@worker" declares a secret that
+ * lives only on the Worker (set before this file existed, kept nowhere else): it counts as present,
+ * predeploy still requires it on the Worker, and secrets-push never sends it. A Stripe key cannot be
+ * "@worker": its mode must be verifiable. `npm run secrets:push` sends the resolved values.
  *
  * Nothing here ever prints a secret value. Messages name keys and modes.
  */
@@ -117,6 +120,10 @@ export function readSecretsFile(path) {
 
 export const isOpRef = (v) => typeof v === 'string' && v.startsWith('op://')
 
+/** "Set on the Worker only; this file does not hold or manage it." */
+export const WORKER_ONLY = '@worker'
+export const isWorkerOnly = (v) => v === WORKER_ONLY
+
 /**
  * A secret's value: the process environment first (e.g. under `op run`), then the secrets file — a
  * literal, or an `op://` reference read with `op read`. Null when unavailable. Never logged.
@@ -125,10 +132,10 @@ export function resolveSecret(name, secrets) {
   const fromEnv = process.env[name]
   if (fromEnv) return fromEnv
   const raw = secrets?.[name]
-  if (typeof raw !== 'string' || !raw) return null
+  if (typeof raw !== 'string' || !raw || isWorkerOnly(raw)) return null
   if (!isOpRef(raw)) return raw
   try {
-    return execFileSync('op', ['read', '--no-newline', raw], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) || null
+    return execFileSync(process.env.OP_BIN || 'op', ['read', '--no-newline', raw], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }) || null
   } catch {
     return null
   }
@@ -245,7 +252,8 @@ export async function paymentsVerdict(t, io) {
     const secretKey = resolve('STRIPE_SECRET_KEY', secrets)
     const publishableKey = resolve('STRIPE_PUBLISHABLE_KEY', secrets)
     if (!secretKey) {
-      if (routed || !t.production) problems.push(`STRIPE_SECRET_KEY could not be read (env, ${rel}, or its op:// reference), so its mode cannot be verified`)
+      const why = isWorkerOnly(secrets?.STRIPE_SECRET_KEY) ? `is "${WORKER_ONLY}" in ${rel}; a Stripe key must be an op:// reference or value so its mode can be verified` : `could not be read (env, ${rel}, or its op:// reference), so its mode cannot be verified`
+      if (routed || !t.production) problems.push(`STRIPE_SECRET_KEY ${why}`)
     } else {
       let api = {}
       if (io.probe) {
