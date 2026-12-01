@@ -86,15 +86,15 @@ if (req.providers.includes('stripe')) {
 }
 if (req.providers.includes('paypal')) check('PayPal is live', (process.env.PAYPAL_ENV ?? secrets.PAYPAL_ENV) === 'live', `PAYPAL_ENV=${process.env.PAYPAL_ENV ?? secrets.PAYPAL_ENV ?? 'unset'}`)
 
-// 4. the running Worker agrees
+// 4. the running Worker agrees, on every host it serves (or --url before the domain is routed)
 const url = flag('--url')
-const host = url ? new URL(url).hostname : t.realHosts[0]
-if (!host) check('the running production Worker reports live payments', false, 'pass --url https://<worker>.<account>.workers.dev (the domain is not routed yet)')
-else {
+const hosts = url ? [new URL(url).hostname] : t.realHosts
+if (!hosts.length) check('the running production Worker reports live payments', false, 'pass --url https://<worker>.<account>.workers.dev (the domain is not routed yet)')
+for (const host of hosts) {
   const h = await fetchHealth(host)
   const stripe = h?.body?.payments?.stripe
   const fine = !!h && h.body?.ok !== false && (!req.providers.includes('stripe') || stripe?.livemode === true)
-  check('the running production Worker reports live payments', fine, h ? `${host}: ${stripe ? `stripe.livemode=${stripe.livemode}` : 'no stripe'}${h.body?.problems?.length ? `; ${h.body.problems.join('; ')}` : ''}` : `${host}/api/health did not answer (deploy the health block)`)
+  check(`the running production Worker reports live payments on ${host}`, fine, h ? `${stripe ? `stripe.livemode=${stripe.livemode}${stripe.account_id ? ` ${stripe.account_id}` : ''}` : 'no stripe'}${h.body?.problems?.length ? `; ${h.body.problems.join('; ')}` : ''}` : `${host}/api/health did not answer (deploy the health block)`)
 }
 
 // 5 + 6. a real order, refunded, that reached SKU.io
