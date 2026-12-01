@@ -401,6 +401,15 @@ components:
             version: { type: string, description: Store platform version }
             sdk_version: { type: string, description: 'The @skuio/storefront version (0.12.0+), so a consumer can tell which features the store has' }
             counts: { type: object, properties: { products: { type: integer }, categories: { type: integer }, orders: { type: integer }, customers: { type: integer }, quotes: { type: integer } } }
+            payments:
+              type: object
+              description: 'Per payment adapter that can tell (0.13.0+): whether its credentials reach the processor live mode, and which account. Manual and bitcoin are left out.'
+              additionalProperties:
+                type: object
+                properties:
+                  livemode: { type: [boolean, 'null'] }
+                  account_id: { type: [string, 'null'], description: 'Stripe acct_…; null when the key may not read the account' }
+                  error: { type: string, description: Why livemode is null }
             owner_configured: { type: boolean, description: True once an owner exists; false means `npm run owner:create` has not been run and nobody can approve a connection yet }
             connection:
               description: The connection this request authenticated as; null for the STORE_API_KEY secret
@@ -528,6 +537,7 @@ components:
               oneOf: [{ $ref: '#/components/schemas/Money' }, { type: 'null' }]
             transaction_id: { type: [string, 'null'], description: "The processor's charge / capture id: Stripe ch_…, PayPal capture id." }
             fee_reported_at: { type: [string, 'null'], format: date-time, description: When the store recorded the fee. Recording it bumps the order's updated_at. }
+            livemode: { type: [boolean, 'null'], description: 'The processor took the payment in live mode (true), in test / sandbox mode (false: no money moved, never fulfil as paid), or did not say (null: manual, bitcoin, btcpay, or paid before 0.13.0). 0.13.0+' }
             refundable: { type: boolean, description: 'The provider can refund (stripe, paypal), the payment is paid and something is left. False for manual, bitcoin, btcpay, unpaid and failed orders. 0.12.0+' }
             refunded: { $ref: '#/components/schemas/Money', description: Pending plus succeeded refunds }
             refundable_amount: { $ref: '#/components/schemas/Money', description: 'amount_received (or total) minus refunded; 0 when nothing is left or the order is not paid' }

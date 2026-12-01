@@ -8,6 +8,7 @@ import {
   type PaymentAdapter, type PaymentContext, type PaymentEvent, type PaymentPayouts, type PaymentStart, type Payout,
   type PayoutLine, type PayoutLineCategory, type PayoutLineMethod, type ProcessorRefund, type RefundResult,
 } from './index'
+import { redactKeys, type PaymentModeReport } from './livemode'
 import type { RefundStatus } from '../types'
 
 export interface StripePaymentOptions {
@@ -135,6 +136,8 @@ export function stripePayments(options: StripePaymentOptions): PaymentAdapter {
 
     payouts: stripePayouts(stripe),
 
+    mode: () => stripeAccountMode(stripe),
+
     // POST /v1/refunds against the PaymentIntent (or the charge), carrying the store's key as Stripe's
     // Idempotency-Key and the store's ids as metadata, so the webhook finds the row it belongs to.
     async refund(order, request): Promise<RefundResult> {
@@ -194,6 +197,28 @@ function refundResult(r: Stripe.Refund): RefundResult {
 }
 
 /** A Stripe refund as a store `refund` event. Exported for tests. */
+/**
+ * Which mode and account a Stripe client's key reaches: `GET /v1/balance` carries `livemode` and needs
+ * only Balance read, so a restricted key answers it; `GET /v1/account` adds the account id when the
+ * key may read it. Never throws.
+ */
+export async function stripeAccountMode(stripe: Stripe): Promise<PaymentModeReport> {
+  let livemode: boolean | null = null
+  let error: string | undefined
+  try {
+    livemode = (await stripe.balance.retrieve()).livemode
+  } catch (e) {
+    error = redactKeys(`balance: ${e instanceof Error ? e.message : String(e)}`)
+  }
+  let accountId: string | null = null
+  try {
+    accountId = (await stripe.accounts.retrieve()).id ?? null
+  } catch (e) {
+    if (livemode === null) error ??= redactKeys(`account: ${e instanceof Error ? e.message : String(e)}`)
+  }
+  return { provider: PROVIDER, livemode, accountId, ...(error && livemode === null ? { error } : {}) }
+}
+
 export function refundEventFromStripe(r: Stripe.Refund, charge?: Stripe.Charge | null): PaymentEvent {
   const status = refundStatusOf(r.status)
   const paymentIntent = typeof r.payment_intent === 'string' ? r.payment_intent : r.payment_intent?.id ?? null
@@ -843,6 +868,7 @@ function paidEvent(session: Stripe.Checkout.Session): PaymentEvent {
     reference,
     methodLabel: allowedMethodLabel(session.payment_method_types),
     paidAt: new Date().toISOString(),
+    ...(typeof session.livemode === 'boolean' ? { livemode: session.livemode } : {}),
     ...(typeof session.amount_total === 'number' ? { amount: { amount: session.amount_total, currency } } : {}),
     adjustments: {
       discount: { amount: discount, currency },
@@ -864,6 +890,7 @@ function paidFromIntent(pi: Stripe.PaymentIntent): PaymentEvent {
     reference: pi.id,
     methodLabel: usedMethodLabel(pi) ?? allowedMethodLabel(pi.payment_method_types),
     paidAt: new Date().toISOString(),
+    ...(typeof pi.livemode === 'boolean' ? { livemode: pi.livemode } : {}),
     amount: { amount: received, currency },
     adjustments: { total: { amount: received, currency } },
   }

@@ -14,7 +14,7 @@ is the first consumer; anything that can speak this contract can run the store.
 | POST | `/connect/token` | Trade an approved connect code for a per-connection key. The one unauthenticated endpoint. |
 | GET | `/connect` | The connection behind this key (`null` for the secret). |
 | DELETE | `/connect` | Revoke the connection behind this key. |
-| GET | `/health` | Store identity, counts, whether an owner exists, which connection is calling, server time. Used by "Test connection". |
+| GET | `/health` | Store identity, counts, whether an owner exists, which connection is calling, server time, and `payments.<processor>.livemode` / `account_id` (0.13.0+). Used by "Test connection". |
 | GET | `/orders` | Orders changed since a watermark, oldest first, keyset-paged. |
 | GET | `/orders/{id}` | One order with lines, payment, addresses, fulfilments. |
 | PATCH | `/orders/{id}` | Stamp `external_reference`, record a payment status, or cancel. |
@@ -134,7 +134,8 @@ watermark by a minute and de-duplicate by `id`.
     "fee": { "amount": 2898, "currency": "USD" },
     "net": { "amount": 96012, "currency": "USD" },
     "transaction_id": "ch_3UF…",
-    "fee_reported_at": "…"
+    "fee_reported_at": "…",
+    "livemode": true
   },
   "currency": "USD", "subtotal": {…}, "shipping": {…}, "tax": {…}, "discount": {…}, "total": {…},
   "customer": { "id": "cus_…", "email": "…", "name": "…", "phone": "…" },
@@ -187,6 +188,7 @@ as every other amount:
 | `net` | `amount_received` − `fee`, in the settlement currency | `balance_transaction.net` | `net_amount` |
 | `transaction_id` | The processor's charge / capture id | `ch_…` (the intent's `latest_charge`) | capture id (also `reference`) |
 | `fee_reported_at` | When the store recorded the fee (ISO 8601) | | |
+| `livemode` (0.13.0+) | `true` live, `false` **test / sandbox: no money moved**, `null` unknown (manual, bitcoin, btcpay, or paid before 0.13.0) | the session / PaymentIntent `livemode` | `PAYPAL_ENV=live` |
 
 All five are `null` until known. The Stripe and PayPal adapters record them when they confirm the
 payment (webhook or the buyer's return). Stripe can create the balance transaction a moment after
@@ -197,6 +199,18 @@ stores the answer and returns it. If the processor is unreachable the GET still 
 `updated_at`, so the next `GET /orders?updated_since=` returns it. `manual`, `bitcoin` and `btcpay`
 orders always have all five `null`; a fee is never invented, and a processor-side refund does not
 change them.
+
+**`livemode: false` is never money received.** A store that went live still holding a Stripe test key
+took test-mode "paid" orders that an operations system then shipped (SKU-9165). A consumer must hold a
+`livemode: false` order from fulfilment and not record it as paid; `null` is not test mode and is
+treated as before. The kit's checkout also refuses a test key on the live domain, so on a correctly
+deployed store `false` only appears on staging.
+
+`GET /health` (0.13.0+) carries `payments`: for each adapter that can tell, whether its credentials
+reach the processor's live mode and which account — `{"stripe": {"livemode": true, "account_id": "acct_…"}}`
+(`livemode: null` with an `error` when the processor could not be asked). Manual and bitcoin are left out.
+The template also serves a public, unauthenticated `GET /api/health` for monitors (503 when payments are
+not fit for the host); it is not part of the Store API.
 
 `PATCH /orders/{id}` accepts any of `external_reference` (string), `status: "cancelled"`,
 `payment: { "status": "paid"|"refunded"|"failed", "provider"?, "reference"?, "paid_at"? }`

@@ -1,6 +1,7 @@
 import type { APIContext } from 'astro'
 import { applyPaymentEvents, PaymentWebhookError } from '@skuio/storefront/payments'
 import { paymentContext, paymentMethods, store } from '../../../lib/store'
+import { liveGuard } from '../../../lib/live-guard'
 
 export const prerender = false
 
@@ -32,6 +33,13 @@ export async function POST(context: APIContext): Promise<Response> {
     }
     console.error('webhook: failed to decode', error)
     return new Response('error', { status: 500 })
+  }
+
+  // SKU-9165: a test-mode payment on the live domain moved no money. It is still recorded (with
+  // payment.livemode false, so SKU.io holds it from fulfilment), and said out loud.
+  const testPaid = events.filter((e) => e.type === 'paid' && e.livemode === false)
+  if (testPaid.length && liveGuard(context).live) {
+    console.error('LIVEMODE_GUARD: a test-mode payment arrived on the live domain', JSON.stringify({ provider: adapter.id, orders: testPaid.map((e) => (e.type === 'paid' ? e.orderId : null)) }))
   }
 
   try {

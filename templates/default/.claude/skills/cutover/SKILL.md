@@ -76,12 +76,19 @@ inventory is not pushed to two places.
 ## 5. Cutover day
 
 1. Freeze catalog edits on the old site; re-export if anything changed.
-2. Production Worker with live keys, `PUBLIC_SITE_URL` and `CANONICAL_HOST`
-   matching the old canonical host (www or apex — keep whichever ranked).
-3. `node scripts/predeploy.mjs && npm run deploy`; attach the domain; lower
-   the DNS TTL beforehand so a rollback is fast.
-4. Run the deploy skill's **After every deploy** checks, then one real order
-   (refund it) end to end into SKU.io.
+2. Production Worker (not the staging one) with live keys in
+   `.prod-secrets.json` and `npm run secrets:push`, `PUBLIC_SITE_URL` and
+   `CANONICAL_HOST` matching the old canonical host (www or apex — keep
+   whichever ranked).
+3. **Before the DNS switch**, on the production Worker's workers.dev URL: one
+   real-card order end to end into SKU.io, refunded through SKU.io, then
+   `npm run launch:check -- --url https://<worker>.<account>.workers.dev --record`
+   must pass (live key verified by Stripe's API, the real order and its refund in
+   the production database). See `.claude/skills/launch` → **The gate**.
+4. Add the domain to the production Worker's `routes`, lower the DNS TTL
+   beforehand so a rollback is fast, `npm run deploy` (predeploy refuses a test
+   key by API; postdeploy's `verify-live` asks the running Worker), then the
+   deploy skill's **After every deploy** checks.
 5. Resubmit the sitemap and the shopping feed; confirm the purchase tag fired
    in the ad platform.
 6. Keep the old origin reachable (not public) for a few weeks: orders in

@@ -5,6 +5,7 @@ import { config, store } from '../../lib/store'
 import { paypalExpressSetup } from '../../lib/paypal-express'
 import { referredCode, referredSource } from '../../lib/referral'
 import { touchMetadata } from '../../lib/attribution'
+import { refuseNonLivePayment } from '../../lib/live-guard'
 
 export const prerender = false
 
@@ -24,6 +25,8 @@ export const prerender = false
 export async function POST(context: APIContext): Promise<Response> {
   const setup = paypalExpressSetup(context)
   if (!setup) return json({ ok: false, error: 'PayPal is not available' }, 404)
+  // SKU-9165: the live domain never takes a PayPal sandbox payment.
+  if (refuseNonLivePayment(context, 'paypal', 'paypal-express').length) return json({ ok: false, error: 'PayPal is temporarily unavailable' }, 503)
   let body: { action?: string; id?: string; sku?: string; quantity?: number | string; country?: string }
   try {
     body = await context.request.json()

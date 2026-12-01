@@ -63,6 +63,7 @@ interface PayPalOrder {
  */
 export function paypalPayments(options: PayPalPaymentOptions): PaymentAdapter {
   const base = options.environment === 'live' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com'
+  const live = options.environment === 'live'
   const http = options.fetch ?? fetch
   let token: { value: string; expires: number } | null = null
 
@@ -103,6 +104,9 @@ export function paypalPayments(options: PayPalPaymentOptions): PaymentAdapter {
   return {
     id: PROVIDER,
     label: 'PayPal',
+
+    // PayPal's mode is the endpoint the adapter calls; no request needed.
+    mode: async () => ({ provider: PROVIDER, livemode: live, accountId: null }),
 
     async start(order, ctx): Promise<PaymentStart> {
       const currency = order.currency.toUpperCase()
@@ -209,10 +213,10 @@ export function paypalPayments(options: PayPalPaymentOptions): PaymentAdapter {
           if (!units[0]?.custom_id) return [{ type: 'ignored', reason: `PayPal order ${String(resource.id)} is not linked to a store order` }]
           // The buyer approved but may have closed the tab before returning: capture here.
           const captured = await capture(String(resource.id))
-          return eventsFromOrder(captured)
+          return eventsFromOrder(captured, live)
         }
         case 'PAYMENT.CAPTURE.COMPLETED':
-          return [paidFromCapture(resource as unknown as PayPalCapture)]
+          return [paidFromCapture(resource as unknown as PayPalCapture, live)]
         case 'PAYMENT.CAPTURE.DENIED':
         case 'PAYMENT.CAPTURE.DECLINED': {
           const c = resource as unknown as PayPalCapture
@@ -240,9 +244,9 @@ export function paypalPayments(options: PayPalPaymentOptions): PaymentAdapter {
       if (!paypalOrderId) return []
       const current = await api<PayPalOrder>('GET', `/v2/checkout/orders/${encodeURIComponent(paypalOrderId)}`)
       if (current.purchase_units?.[0]?.custom_id !== order.id) return []
-      if (current.status === 'COMPLETED') return eventsFromOrder(current)
+      if (current.status === 'COMPLETED') return eventsFromOrder(current, live)
       if (current.status !== 'APPROVED') return []
-      return eventsFromOrder(await capture(paypalOrderId))
+      return eventsFromOrder(await capture(paypalOrderId), live)
     },
 
     async settlement(order): Promise<PaymentSettlement | null> {
@@ -355,14 +359,15 @@ class PayPalError extends Error {
   }
 }
 
-function eventsFromOrder(o: PayPalOrder): PaymentEvent[] {
+function eventsFromOrder(o: PayPalOrder, live: boolean): PaymentEvent[] {
   const unit = o.purchase_units?.[0]
   const capture = unit?.payments?.captures?.find((c) => c.status === 'COMPLETED')
   if (!capture) return [{ type: 'ignored', reason: `PayPal order ${o.id} is ${o.status} with no completed capture` }]
-  return [paidFromCapture({ ...capture, custom_id: capture.custom_id ?? unit?.custom_id })]
+  return [paidFromCapture({ ...capture, custom_id: capture.custom_id ?? unit?.custom_id }, live)]
 }
 
-function paidFromCapture(c: PayPalCapture): PaymentEvent {
+/** `live`: the adapter talks to api-m.paypal.com (PAYPAL_ENV=live), not the sandbox. */
+function paidFromCapture(c: PayPalCapture, live: boolean): PaymentEvent {
   if (!c.custom_id) return { type: 'ignored', reason: `capture ${c.id} has no custom_id` }
   if (c.status !== 'COMPLETED') return { type: 'ignored', reason: `capture ${c.id} is ${c.status}` }
   const currency = (c.amount?.currency_code ?? 'USD').toLowerCase()
@@ -374,6 +379,7 @@ function paidFromCapture(c: PayPalCapture): PaymentEvent {
     reference: c.id,
     methodLabel: 'PayPal',
     paidAt: new Date().toISOString(),
+    livemode: live,
     ...(c.amount ? { amount: { amount: minor(c.amount.value, currency), currency } } : {}),
     ...(settlement ? { settlement } : {}),
   }
@@ -433,6 +439,7 @@ interface PayPalOrderDetail extends PayPalOrder {
 
 export function paypalExpress(options: PayPalPaymentOptions): PayPalExpress {
   const base = options.environment === 'live' ? 'https://api-m.paypal.com' : 'https://api-m.sandbox.paypal.com'
+  const live = options.environment === 'live'
   const http = options.fetch ?? fetch
   let token: { value: string; expires: number } | null = null
   async function accessToken(): Promise<string> {
@@ -526,7 +533,7 @@ export function paypalExpress(options: PayPalPaymentOptions): PayPalExpress {
         if (e instanceof PayPalError && e.status === 422 && e.body.includes('ORDER_ALREADY_CAPTURED')) captured = await api<PayPalOrder>('GET', path(paypalOrderId))
         else throw e
       }
-      return eventsFromOrder(captured)
+      return eventsFromOrder(captured, live)
     },
   }
 }

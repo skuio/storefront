@@ -8,22 +8,33 @@
  *      against a dist/ that predated an adapter in src/, and the build failed with
  *      `Rollup failed to resolve import "@skuio/storefront/payments/paypal"`.
  *   2. Every entry point the SDK exports exists on disk (linked or installed from npm).
- *   3. On Cloudflare Workers (the default host; skipped for STORE_HOST=node, which migrates on boot): the remote D1 database has every migration this SDK
+ *   3. Payments are fit for where the Worker is routed (SKU-9165; scripts/lib/deploy-target.mjs). A Worker
+ *      routed on a real domain must have every required secret, in its secrets file
+ *      (.prod-secrets.json) and on the Worker, and a Stripe key that Stripe itself answers for in LIVE
+ *      mode (GET /v1/balance → livemode), with publishable key and account matching. The staging Worker
+ *      (--env staging) must hold TEST keys only. A store once went live on the staging Worker's test key.
+ *   4. On Cloudflare Workers (the default host; skipped for STORE_HOST=node, which migrates on boot): the remote D1 database has every migration this SDK
  *      ships. New code against an old schema is a 5xx on every page that reads a new column — a
  *      staging store went 502 after an SDK bump for exactly that reason. Run `npm run db:migrate`
  *      first. Migrations are additive, so the old Worker keeps working on the new schema in between.
  *
+ *   --env <name>     the Worker to check (staging); default production. CLOUDFLARE_ENV works too.
  *   --local          check the local D1 database instead of the remote one
+ *   --allow-unverified-stripe   skip the Stripe API call (an outage); the key-prefix checks still run
  *   --skip-schema    skip step 3 (another host, or no database binding)
  *   --skip-build     skip step 1
+ *
+ * Exits non-zero with every problem named; never prints a secret value.
  */
 import { execFileSync } from 'node:child_process'
 import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join, sep } from 'node:path'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
+import { deployTarget, fetchHealth, paymentsVerdict, readSecretsFile, stripeProbe, workerSecretNames } from './lib/deploy-target.mjs'
 
-const args = new Set(process.argv.slice(2))
+const argv = process.argv.slice(2)
+const args = new Set(argv)
 const root = dirname(dirname(fileURLToPath(import.meta.url)))
 const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm'
 const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx'
@@ -66,7 +77,11 @@ for (const [name, target] of Object.entries(sdkPkg.exports ?? {})) {
 if (missing.length) die(`the SDK is missing built entry points:\n  ${missing.join('\n  ')}`)
 ok(`all ${Object.keys(sdkPkg.exports ?? {}).length} SDK entry points exist`)
 
-// --- 3. the database has every migration ---------------------------------------------------------
+// --- 3. payments are fit for where this Worker is routed ------------------------------------------
+const deploy = deployTarget(root)
+await checkPayments(deploy)
+
+// --- 4. the database has every migration ---------------------------------------------------------
 if (args.has('--skip-schema')) {
   console.log('predeploy: schema check skipped')
   process.exit(0)
@@ -90,7 +105,7 @@ try {
   const env = { ...process.env }
   delete env.CF_API_KEY
   delete env.CF_API_EMAIL
-  const out = execFileSync(npx, ['wrangler', 'd1', 'execute', 'DB', target, '--json', '--command', 'SELECT name FROM d1_migrations ORDER BY id'], {
+  const out = execFileSync(npx, ['wrangler', 'd1', 'execute', 'DB', target, ...(deploy?.wranglerArgs ?? []), '--json', '--command', 'SELECT name FROM d1_migrations ORDER BY id'], {
     cwd: root,
     env,
     encoding: 'utf8',
@@ -106,3 +121,24 @@ if (pending.length) {
   die(`the ${target.slice(2)} database is missing ${pending.length} migration(s): ${pending.join(', ')}\n  run \`npm run db:migrate${target === '--local' ? ':local' : ''}\` first, then deploy`)
 }
 ok(`the ${target.slice(2)} database has all ${shipped.length} migrations`)
+
+/** Step 3: gather what the verdict needs (wrangler, Stripe, the live Worker), then refuse on any problem. */
+async function checkPayments(t) {
+  if (!t) {
+    console.log('predeploy: no wrangler config; payments check skipped (on another host, run the launch checklist by hand)')
+    return
+  }
+  const { stripeKeyProblems } = await import(pathToFileURL(join(sdkDir, sdkPkg.exports['./payments'].import)).href)
+  const verdict = await paymentsVerdict(t, {
+    secrets: readSecretsFile(t.secretsFile),
+    secretsFileName: t.secretsFile.slice(root.length + 1),
+    stripeKeyProblems,
+    workerSecretNames: () => workerSecretNames(root, t),
+    probe: args.has('--allow-unverified-stripe') ? null : stripeProbe,
+    health: fetchHealth,
+  })
+  for (const note of verdict.notes) console.log(`predeploy: ${note}`)
+  if (args.has('--allow-unverified-stripe')) console.warn('predeploy: ⚠ --allow-unverified-stripe: Stripe was not asked which mode the key reaches')
+  if (verdict.problems.length) die(`payments are not fit for ${verdict.label}:\n  - ${verdict.problems.join('\n  - ')}`)
+  ok(verdict.summary)
+}

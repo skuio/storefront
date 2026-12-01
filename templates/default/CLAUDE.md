@@ -68,9 +68,21 @@ prerendered pages: the header needs the live category tree.
    does not match the site. JSON requests (the Store API, the webhook) are not
    affected. Test forms with `-H "Origin: <site>"` or through the browser.
 
-5. **Secrets are Worker secrets.** Never write a key into a committed file.
-   Locally they live in `.dev.vars` (gitignored, see `.dev.vars.example`); in
-   production `wrangler secret put`. Read them with `readEnv(context, 'NAME')`.
+5. **Secrets are Worker secrets, one set per Worker.** Never write a key into a
+   committed file. Locally they live in `.dev.vars` (gitignored, see
+   `.dev.vars.example`). The production Worker's values live in
+   `.prod-secrets.json` and the staging Worker's (`env.staging`) in
+   `.staging-secrets.json` — both gitignored, values or `op://` references — and
+   reach the Worker with `npm run secrets:push [-- --env staging]`. Live keys go
+   on production only; staging takes test keys only (the scripts refuse
+   otherwise). Read them with `readEnv(context, 'NAME')`.
+
+5a. **Never weaken the live-mode guard** (`src/lib/live-guard.ts`, SKU-9165).
+   On the live domain, checkout refuses a Stripe test key, a publishable key in
+   the other mode or account, and PayPal's sandbox, logging `LIVEMODE_GUARD`.
+   `GET /api/health` reports `payments.stripe.livemode`; `predeploy` refuses a
+   routed production deploy whose key Stripe answers for in test mode. When one
+   of them fires, the keys are wrong: fix the keys, not the check.
 
 6. **No `<Image>` from `astro:assets` anywhere.** Pages are server-rendered and
    the `compile` image service has no runtime transformer: an `<Image>` emits
@@ -207,10 +219,10 @@ Cloudflare Workers (the default host), if the zone has a Cache Rule that
 caches HTML, or a deploy still serves an unstyled page, purge the zone's cache
 (dashboard → Caching → Purge, or the API) after the deploy.
 
-**Secrets take a moment.** A secret set with `wrangler secret put` (or any
+**Secrets take a moment.** A secret set with `npm run secrets:push` (or any
 host's equivalent) can take about a minute to reach every location. Wait ~1
-minute before concluding a new key "does not work", then verify on the live
-site — a successful `secret put` is not proof.
+minute before concluding a new key "does not work", then `npm run verify:live`
+— a successful push is not proof.
 
 **Mobile, iOS and in-app browsers.**
 - Safari on iOS reports a tap's `click` with `pointerType: "mouse"`, so code

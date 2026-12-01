@@ -7,6 +7,9 @@ dist/
 !.env.example
 !.dev.vars.example
 .dev.vars
+# Each Worker's secrets (values or op:// references): never committed.
+.prod-secrets.json
+.staging-secrets.json
 .DS_Store
 test-results/
 playwright-report/

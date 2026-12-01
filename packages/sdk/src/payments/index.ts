@@ -1,5 +1,7 @@
 import type { Store } from '../store'
 import type { Money, Order, PaymentSettlement, RefundStatus } from '../types'
+import type { PaymentModeReport } from './livemode'
+export * from './livemode'
 
 export interface PaymentContext {
   store: Store
@@ -25,6 +27,8 @@ export type PaymentEvent =
       adjustments?: { discount?: Money; tax?: Money; total?: Money }
       /** What the processor captured and kept, when it reported it with the payment. */
       settlement?: PaymentSettlement
+      /** The processor's live mode (Stripe `livemode`, PayPal live vs sandbox); omitted when it has none. */
+      livemode?: boolean | null
     }
   | { type: 'failed'; orderId: string; provider: string; reference: string | null; reason?: string }
   /** The whole payment was given back. `reference` is the order's payment reference. */
@@ -140,6 +144,13 @@ export interface PaymentAdapter {
    * calls it on `GET /orders/{id}/refunds…`. Null when the processor does not know it.
    */
   refundStatus?(order: Order, reference: string): Promise<RefundResult | null>
+  /**
+   * Optional: ask the processor which mode and account the configured credentials reach (Stripe: the
+   * balance's `livemode` and the account id). The Store API's `GET /health` reports it as
+   * `payments.<id>`; a template's checkout guard and predeploy check use it to refuse test-mode keys
+   * on a live domain. Never throws: a failure comes back as `livemode: null` with `error`.
+   */
+  mode?(): Promise<PaymentModeReport>
 }
 
 export type PayoutStatus = 'pending' | 'in_transit' | 'paid' | 'failed' | 'canceled'
@@ -343,6 +354,7 @@ export async function applyPaymentEvents(store: Store, events: PaymentEvent[]): 
             ...(event.amount ? { amount: event.amount } : {}),
             ...(event.adjustments ? { adjustments: event.adjustments } : {}),
             ...(event.settlement ? { settlement: event.settlement } : {}),
+            ...(typeof event.livemode === 'boolean' ? { livemode: event.livemode } : {}),
           })
         )
         break
