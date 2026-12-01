@@ -48,7 +48,8 @@ const req = requiredSecrets(secrets, { production: true })
 const staging = readWranglerConfig(root).config.env?.staging
 check('production Worker is not a preview', t.vars.STORE_PREVIEW !== '1' && secrets.STORE_PREVIEW !== '1', t.vars.STORE_PREVIEW === '1' ? 'STORE_PREVIEW=1 in production vars' : '')
 check('staging is a separate Worker', !!staging && (staging.name ?? `${t.name}-staging`) !== t.name, staging ? `env.staging → "${staging.name ?? `${t.name}-staging`}"` : 'wrangler.jsonc has no env.staging')
-const stagingHosts = deployTarget(root, 'staging')?.realHosts ?? []
+// No env.staging yet (a store from before the two-Worker layout): the check above already failed; nothing to compare.
+const stagingHosts = staging ? deployTarget(root, 'staging').realHosts : []
 const shared = t.realHosts.filter((h) => stagingHosts.includes(h))
 if (shared.length) check('production and staging share no route', false, shared.join(', '))
 
