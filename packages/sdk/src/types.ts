@@ -106,6 +106,12 @@ export interface OrderPayment {
   transactionId: string | null
   /** When the store recorded the fee. */
   feeReportedAt: string | null
+  /**
+   * The processor took the payment in live mode (true), in test / sandbox mode (false), or did not
+   * say (null: manual, bitcoin, btcpay, and orders paid before kit 0.13.0). A test-mode payment moved
+   * no money: an operations system must never ship it as paid.
+   */
+  livemode: boolean | null
 }
 
 export type RefundStatus = 'pending' | 'succeeded' | 'failed'

@@ -27,6 +27,7 @@ function publishedSdkRange(): string {
 
 const SKIP = new Set([
   'node_modules', 'dist', '.astro', '.wrangler', '.env', '.dev.vars', '.store-api-key', 'migrations', 'test-results', 'playwright-report',
+  '.prod-secrets.json', '.staging-secrets.json',
 ])
 
 /**
@@ -101,6 +102,7 @@ export async function create(opts: CreateOptions): Promise<void> {
   console.log(`  ${dim('$')} cp .dev.vars.example .dev.vars   ${dim('# manual payments + console mail need no keys')}`)
   console.log(`\n  ${bold('On Cloudflare Workers + D1')} ${dim('(default)')}`)
   console.log(`  ${dim('$')} npx wrangler d1 create ${opts.dir}   ${dim('# paste the id into wrangler.jsonc')}`)
+  console.log(`  ${dim('$')} npx wrangler d1 create ${opts.dir}-staging   ${dim('# the staging Worker\'s own database → env.staging')}`)
   console.log(`  ${dim('$')} npm run db:migrate:local && npm run seed`)
   console.log(`  ${dim('$')} npm run dev`)
   console.log(`  ${dim('$')} npm run owner:create:local -- --email you@example.com --name "Your Name"   ${dim('# the owner who signs in at /admin')}`)

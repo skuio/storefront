@@ -24,40 +24,53 @@ post-deploy checks — with that host's commands.
    ```
    Seed data is demo data. Never seed a store that SKU.io will feed — see
    `.claude/skills/connect-skuio`.
-5. Set secrets — each prompts for the value, nothing is written to disk:
+5. Set secrets. Each Worker has its own gitignored secrets file:
+   `.prod-secrets.json` (production) and `.staging-secrets.json` (staging), copied
+   from the `*.example.json` next to them. Put values or, better, `op://`
+   references (then the file holds no secret), and push:
    ```
-   openssl rand -hex 32 | npx wrangler secret put STORE_API_KEY
-   openssl rand -hex 32 | npx wrangler secret put SESSION_SECRET
-   npx wrangler secret put PUBLIC_SITE_URL          # https://<your-domain>
-   npx wrangler secret put CANONICAL_HOST           # optional: www.<domain> or <domain>
-   npx wrangler secret put PAYMENT_PROVIDER         # stripe | paypal | manual | … (comma list)
-   npx wrangler secret put STRIPE_SECRET_KEY        # stripe only
-   npx wrangler secret put STRIPE_WEBHOOK_SECRET    # stripe only
-   npx wrangler secret put MAIL_PROVIDER            # cloudflare | sendgrid | console
-   npx wrangler secret put SENDGRID_API_KEY         # sendgrid only
-   npx wrangler secret put MAIL_FROM                # an address on a verified domain / sender
-   npx wrangler secret put ORDER_NOTIFICATION_EMAIL # optional
-   npx wrangler secret put CONTACT_NOTIFICATION_EMAIL
+   npm run secrets:push -- --dry-run          # resolve + check, send nothing
+   npm run secrets:push                       # production Worker
+   npm run secrets:push -- --env staging      # staging Worker
    ```
-   Email setup (Cloudflare Email Service binding, DKIM, coexisting with Google
-   Workspace; SendGrid's 403) is in `CLAUDE.md` → **Email**.
+   It sends everything in one `wrangler secret bulk` over stdin, prints names
+   only, and **refuses a Stripe key in the wrong mode**: live keys on a routed
+   production Worker, test keys on staging. Generate `STORE_API_KEY` and
+   `SESSION_SECRET` with `openssl rand -hex 32`, different per Worker. Email setup
+   (Cloudflare Email Service binding, DKIM, Google Workspace; SendGrid's 403) is
+   in `CLAUDE.md` → **Email**.
 6. Stripe only: add a webhook endpoint for `https://<your-domain>/api/payments/webhook`
    on `checkout.session.completed`, `checkout.session.async_payment_succeeded`,
    `checkout.session.async_payment_failed` and `charge.refunded`; its signing
    secret is `STRIPE_WEBHOOK_SECRET`.
 
-For a shareable preview before launch, deploy a separate Worker with
-`STORE_PREVIEW=1`: banner on every page, never indexed. Going live is
-`.claude/skills/launch`.
+**Staging is its own Worker** (`env.staging` in `wrangler.jsonc`): `new.<domain>`
+or previews, `STORE_PREVIEW=1`, test keys, its own D1 (`npx wrangler d1 create
+<name>-staging`, then `npm run db:migrate:staging`). Deploy it with
+`npm run deploy:staging`. Never route a staging host on the production Worker or
+the live domain on staging: the production Worker's secrets are the only live
+ones. Going live is `.claude/skills/launch`; its `npm run launch:check` must pass
+before the live domain is routed.
 
 ## Every time
 
 ```
 npm run e2e                     # guardrail
-node scripts/predeploy.mjs      # rebuilds a linked SDK, checks its exports, refuses pending migrations
+node scripts/predeploy.mjs      # rebuilds a linked SDK, checks its exports, payments (below), refuses pending migrations
 npm run db:migrate              # only when predeploy says the database is behind
-npm run deploy                  # astro build && wrangler deploy
+npm run deploy                  # astro build && wrangler deploy; then verify-live asks the running Worker
 ```
+
+**Never deploy a live domain on test keys.** When the production Worker has a
+real domain in `routes`, `predeploy` refuses unless: every required secret is in
+`.prod-secrets.json` *and* on the Worker; Stripe's API answers **live** for
+`STRIPE_SECRET_KEY` (and the publishable key is live and of the same account);
+PayPal is `live`; mail is not `console`; and the Worker already on the domain
+does not report test mode on `/api/health`. `npm run deploy:staging` refuses live
+keys. After a deploy, `postdeploy` runs `verify-live`, which polls
+`https://<domain>/api/health` until the running Worker reports live payments. If
+Stripe's API is down during an emergency deploy, `--allow-unverified-stripe` skips
+only the API call; the key-prefix checks still run.
 
 **Never deploy with pending migrations.** New code against an old schema fails
 on every page that reads a new column: a staging store went 502 right after an
@@ -107,7 +120,9 @@ domain (`SITE=https://<your-domain>`):
    about a minute after any `secret put`, then exercise what uses it (a
    checkout reaches the processor, a sign-in email arrives, `/health` answers
    with the new `STORE_API_KEY`).
-4. **The Store API answers.**
+4. **Payments are live.** `npm run verify:live` (postdeploy ran it): every routed
+   host's `/api/health` answers 200 with `payments.stripe.livemode: true`.
+4b. **The Store API answers.**
    `curl -H "Authorization: Bearer $KEY" $SITE/api/skuio/v1/health` → 200;
    without the header → 401.
 5. **Crawl surface.** `curl $SITE/robots.txt` names `Sitemap: $SITE/sitemap.xml`

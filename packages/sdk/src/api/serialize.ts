@@ -46,6 +46,12 @@ export interface ApiOrderPayment {
   transaction_id: string | null
   /** When the store recorded the fee (ISO 8601). */
   fee_reported_at: string | null
+  /**
+   * The processor took the payment in live mode (true), in test / sandbox mode (false), or did not say
+   * (null: manual, bitcoin, btcpay, orders paid before kit 0.13.0). false means no money moved: never
+   * fulfil it as paid.
+   */
+  livemode: boolean | null
   /** The order's processor can refund it (its adapter has `refund()`), it is paid, and something is left to refund. */
   refundable: boolean
   /** Pending plus succeeded refunds, in the order currency. */
@@ -241,6 +247,7 @@ export function serializeOrder(o: Order, numberPrefix = '', options: SerializeOr
       net: o.payment.net ? money(o.payment.net) : null,
       transaction_id: o.payment.transactionId,
       fee_reported_at: o.payment.feeReportedAt,
+      livemode: o.payment.livemode,
       refundable: canRefund && o.payment.status === 'paid' && totals.refundable.amount > 0,
       refunded: money(totals.refunded),
       refundable_amount: money(totals.refundable),

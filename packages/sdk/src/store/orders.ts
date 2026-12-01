@@ -19,6 +19,8 @@ export interface PaymentRecord {
   adjustments?: { discount?: Money; tax?: Money; total?: Money }
   /** What the processor captured and kept, when the adapter knows it at confirmation time. */
   settlement?: PaymentSettlement
+  /** Live mode (true), test / sandbox mode (false), or unknown (null / omitted). */
+  livemode?: boolean | null
 }
 
 export interface FulfillmentInput {
@@ -304,15 +306,15 @@ export class OrdersService {
       this.ctx.db
         .prepare(
           `UPDATE orders SET status = ?, payment_status = 'paid', payment_provider = ?, payment_reference = ?, payment_method_label = ?, paid_at = ?,
-             discount = ?, tax = ?, total = ?, cancelled_at = ?, ${SETTLEMENT_SET}, updated_at = ? WHERE id = ?`
+             payment_livemode = ?, discount = ?, tax = ?, total = ?, cancelled_at = ?, ${SETTLEMENT_SET}, updated_at = ? WHERE id = ?`
         )
-        .bind(nextStatus, payment.provider, payment.reference ?? null, payment.methodLabel ?? null, paidAt, discount, tax, total, reopened ? null : order.cancelledAt, ...settled.values, now, id),
+        .bind(nextStatus, payment.provider, payment.reference ?? null, payment.methodLabel ?? null, paidAt, livemodeColumn(payment.livemode), discount, tax, total, reopened ? null : order.cancelledAt, ...settled.values, now, id),
       this.ctx.db
         .prepare(`INSERT INTO payments (id, order_id, provider, reference, status, amount, currency, method_label, created_at) VALUES (?, ?, ?, ?, 'paid', ?, ?, ?, ?)`)
         .bind(newId('pay'), id, payment.provider, payment.reference ?? null, total, order.currency, payment.methodLabel ?? null, now),
       ...this.inventory.adjustStatements(order.lines, -1),
       ...(reopened ? [this.events.statement(id, 'uncancelled', { reason: 'payment received', provider: payment.provider })] : []),
-      this.events.statement(id, 'paid', { provider: payment.provider, reference: payment.reference ?? null, total }),
+      this.events.statement(id, 'paid', { provider: payment.provider, reference: payment.reference ?? null, total, livemode: payment.livemode ?? null }),
     ]
     await this.ctx.db.batch(statements)
     const updated = await this.require(id)
@@ -488,6 +490,11 @@ export class OrdersService {
       return false
     }
   }
+}
+
+/** D1 binds no booleans: live 1, test 0, unknown NULL. */
+function livemodeColumn(livemode: boolean | null | undefined): number | null {
+  return livemode === true ? 1 : livemode === false ? 0 : null
 }
 
 const SETTLEMENT_SET = `payment_amount_received = ?, payment_amount_received_currency = ?, payment_fee = ?, payment_fee_currency = ?,

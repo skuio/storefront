@@ -17,6 +17,7 @@ export interface OrderRow {
   payment_net_currency: string | null
   payment_transaction_id: string | null
   payment_fee_reported_at: string | null
+  payment_livemode?: number | null
   paid_at: string | null
   currency: string
   subtotal: number
@@ -138,6 +139,7 @@ export function rowToOrder(r: OrderRow, lines: OrderLineRow[], fulfillments: Ful
       net: storedMoney(r.payment_net, r.payment_net_currency),
       transactionId: r.payment_transaction_id ?? null,
       feeReportedAt: r.payment_fee_reported_at ?? null,
+      livemode: r.payment_livemode === 1 ? true : r.payment_livemode === 0 ? false : null,
     },
     currency: r.currency,
     subtotal: money(r.subtotal),

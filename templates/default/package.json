@@ -12,10 +12,16 @@
     "preview": "wrangler dev",
     "predeploy": "node scripts/predeploy.mjs",
     "deploy": "astro build && wrangler deploy",
+    "postdeploy": "node scripts/verify-live.mjs",
+    "deploy:staging": "node scripts/predeploy.mjs --env staging && astro build && wrangler deploy --env staging && node scripts/verify-live.mjs --env staging",
+    "secrets:push": "node scripts/secrets-push.mjs",
+    "verify:live": "node scripts/verify-live.mjs",
+    "launch:check": "node scripts/launch-check.mjs",
     "check": "astro check",
     "e2e": "playwright test",
     "db:migrate:local": "node scripts/db-migrate.mjs --local",
     "db:migrate": "node scripts/db-migrate.mjs --remote",
+    "db:migrate:staging": "node scripts/db-migrate.mjs --remote --env staging",
     "seed": "node scripts/seed-store.mjs --local",
     "seed:sqlite": "node scripts/seed-store.mjs --sqlite",
     "seed:remote": "node scripts/seed-store.mjs --remote",
@@ -24,7 +30,8 @@
     "owner:create:local": "node scripts/owner-create.mjs --local",
     "owner:create:sqlite": "node scripts/owner-create.mjs --sqlite",
     "migrate:woocommerce": "node scripts/export-woocommerce.mjs",
-    "migrate:images": "node scripts/fetch-images.mjs"
+    "migrate:images": "node scripts/fetch-images.mjs",
+    "test:scripts": "node --test scripts/lib/*.test.mjs"
   },
   "dependencies": {
     "@astrojs/cloudflare": "^12.6.10",

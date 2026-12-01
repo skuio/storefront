@@ -21,6 +21,8 @@ jobs:
       - run: npm run check
       - name: Registry and template must agree
         run: node scripts/sync-template.mjs --check
+      - name: Deploy checks (predeploy payments verdict, staging Worker, secrets)
+        run: npm run test:scripts --workspace templates/default
       - name: Reference template builds
         run: npm run template:build
       - name: Template guardrail (structural; Stripe step skips without a key)

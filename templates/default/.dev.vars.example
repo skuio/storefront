@@ -12,6 +12,8 @@ SESSION_SECRET=
 # Each processor's webhook points at /api/payments/webhook?provider=<id>.
 PAYMENT_PROVIDER=manual
 STRIPE_SECRET_KEY=
+# Optional: only when the store uses Stripe Elements / Express Checkout. Must be the same mode and account as the secret key.
+STRIPE_PUBLISHABLE_KEY=
 STRIPE_WEBHOOK_SECRET=
 PAYPAL_CLIENT_ID=
 PAYPAL_CLIENT_SECRET=

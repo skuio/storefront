@@ -39,8 +39,12 @@ local database was never migrated or seeded.
 ## Against the live store, and with real processors
 
 The e2e runs `manual` payments only. Before launch and after any payment
-change, walk each offered method in a browser — sandbox / test mode first,
-then one small real purchase you refund. Things that have wasted hours:
+change, walk each offered method in a browser — sandbox / test mode **on the
+staging Worker** (`new.<domain>`) first, then one small real purchase you refund
+on the production Worker. Test mode never runs on the live domain: checkout
+there refuses a test key (503 `payments_unavailable`, `LIVEMODE_GUARD` in
+`wrangler tail`), and a test-mode order that reached SKU.io would be held as
+"paid in test mode". Things that have wasted hours:
 
 - **PayPal's sandbox popup needs a headed, real browser.** In a headless
   browser the PayPal window opens blank or never completes the login. Run the

@@ -3,6 +3,7 @@ import { StoreError, type CheckoutInput } from '@skuio/storefront/store'
 import { paymentContext, paymentMethods, store } from '../../lib/store'
 import { referredSource } from '../../lib/referral'
 import { withTouchMetadata } from '../../lib/attribution'
+import { refuseNonLivePayment } from '../../lib/live-guard'
 
 export const prerender = false
 
@@ -37,6 +38,13 @@ export async function POST(context: APIContext): Promise<Response> {
   if (!adapter) {
     const error = { code: 'validation_failed', message: 'Checkout is incomplete', details: { payment_method: 'is not offered by this store' } }
     return wantsJson ? json({ ok: false, error }, 422) : bounce(context, 'validation', error.details, direct)
+  }
+
+  // On the live domain, never take a payment through test-mode credentials (SKU-9165): the buyer's card
+  // would be declined, or a test charge would read as paid. Refused before an order exists.
+  if (refuseNonLivePayment(context, adapter.id, 'checkout').length) {
+    const error = { code: 'payments_unavailable', message: 'Card payments are temporarily unavailable. Please try again shortly or contact us.', details: null }
+    return wantsJson ? json({ ok: false, error }, 503) : bounce(context, 'unavailable', null, direct)
   }
 
   // Credit the channel that brought a referred buyer (set by the partner link); never trusted for pricing.

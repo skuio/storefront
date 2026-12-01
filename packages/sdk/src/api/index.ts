@@ -1,4 +1,4 @@
-import { isAfter, isoSeconds, isWithin, ProcessorPermissionError, type PaymentAdapter, type PaymentPayouts, type Payout, type PayoutLine, type PayoutPosition } from '../payments'
+import { isAfter, isoSeconds, isWithin, ProcessorPermissionError, redactKeys, type PaymentAdapter, type PaymentPayouts, type Payout, type PayoutLine, type PayoutPosition } from '../payments'
 import type { Connection, Store } from '../store'
 import type { Order } from '../types'
 import { API_KEY_PREFIX, type ConnectScope } from '../store/connections'
@@ -187,7 +187,7 @@ async function route(
   if (path === '/health' && method === 'GET') {
     const health = await store.health()
     const connection = caller.kind === 'connection' ? { id: caller.connection.id, name: caller.connection.name, tenant: caller.connection.tenant } : null
-    return json({ data: { ...health, connection } })
+    return json({ data: { ...health, connection, payments: await paymentModes(payments) } })
   }
 
   if (path === '/connect') {
@@ -368,6 +368,37 @@ function adapterFor(payments: StoreApiOptions['payments'], provider: string | nu
 }
 
 /** Ids of the adapters that can refund, for `payment.refundable`. */
+/** How long `GET /health` waits for each processor to say which mode its credentials reach. */
+const MODE_TIMEOUT_MS = 5000
+
+/**
+ * `payments` on `GET /health`: per adapter that can tell (its `mode()`), whether its credentials reach
+ * the processor's live mode and which account. SKU.io and monitors alert on `livemode: false` for a
+ * live store (SKU-9165). Adapters without `mode()` (manual, bitcoin) are left out.
+ */
+async function paymentModes(payments: StoreApiOptions['payments']): Promise<Record<string, { livemode: boolean | null; account_id: string | null; error?: string }>> {
+  // adapterList swallows a misconfigured adapter (a missing key), so /health never fails on it.
+  const entries = await Promise.all(
+    adapterList(payments).flatMap((adapter) => {
+      if (!adapter.mode) return []
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const timeout = new Promise<null>((resolve) => {
+        timer = setTimeout(() => resolve(null), MODE_TIMEOUT_MS)
+      })
+      return [
+        Promise.race([adapter.mode(), timeout])
+          .catch((e) => ({ provider: adapter.id, livemode: null, accountId: null, error: redactKeys(e instanceof Error ? e.message : String(e)) }))
+          .then((report) => {
+            clearTimeout(timer)
+            const r = report ?? { livemode: null, accountId: null, error: 'timed out' }
+            return [adapter.id, { livemode: r.livemode, account_id: r.accountId, ...(r.error ? { error: r.error } : {}) }] as const
+          }),
+      ]
+    })
+  )
+  return Object.fromEntries(entries)
+}
+
 function refundProviders(payments: StoreApiOptions['payments']): Set<string> {
   return new Set(adapterList(payments).flatMap((a) => (a.refund ? [a.id] : [])))
 }

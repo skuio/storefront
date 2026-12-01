@@ -83,7 +83,7 @@ describe('Store API orders', () => {
       status: 'pending_payment',
       payment: {
         status: 'unpaid', provider: null, reference: null, method_label: null, paid_at: null,
-        amount_received: null, fee: null, net: null, transaction_id: null, fee_reported_at: null,
+        amount_received: null, fee: null, net: null, transaction_id: null, fee_reported_at: null, livemode: null,
         refundable: false, refunded: { amount: 0, currency: 'USD' }, refundable_amount: { amount: 0, currency: 'USD' },
       },
       currency: 'USD',
@@ -128,7 +128,7 @@ describe('Store API orders', () => {
     expect(paid.status).toBe(200)
     expect(paid.body.data.status).toBe('paid')
     expect(paid.body.data.payment).toEqual({ status: 'paid', provider: 'manual', reference: 'wire-1', method_label: null, paid_at: '2026-09-13T10:00:00.000Z',
-      amount_received: null, fee: null, net: null, transaction_id: null, fee_reported_at: null,
+      amount_received: null, fee: null, net: null, transaction_id: null, fee_reported_at: null, livemode: null,
       refundable: false, refunded: { amount: 0, currency: 'USD' }, refundable_amount: { amount: 109900, currency: 'USD' },
     })
 
@@ -565,6 +565,7 @@ describe('Store API payment settlement (fee)', () => {
       net: { amount: 106683, currency: 'USD' },
       transaction_id: 'ch_1',
       fee_reported_at: expect.any(String),
+      livemode: null,
       refundable: false,
       refunded: { amount: 0, currency: 'USD' },
       refundable_amount: { amount: 109900, currency: 'USD' },
