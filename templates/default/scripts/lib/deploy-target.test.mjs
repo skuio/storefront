@@ -158,6 +158,8 @@ describe('predeploy payments verdict', () => {
     assert.deepEqual(declared.problems.filter((p) => p.includes('SESSION_SECRET') || p.includes('WEBHOOK')), [])
     const stripe = await paymentsVerdict(prod(), io({ secrets: fullSecrets({ STRIPE_SECRET_KEY: '@worker' }), resolve: undefined }))
     assert.ok(stripe.problems.some((p) => p.includes('STRIPE_SECRET_KEY is "@worker"')))
+    const mailUnknown = requiredSecrets(fullSecrets({ MAIL_PROVIDER: '@worker', PAYMENT_PROVIDER: 'stripe,paypal', PAYPAL_ENV: '@worker' }), { production: true })
+    assert.deepEqual(mailUnknown.problems, [])
     const absent = await paymentsVerdict(prod(), io({ secrets: fullSecrets({ SESSION_SECRET: '@worker' }), workerSecretNames: () => Object.keys(fullSecrets()).filter((k) => k !== 'SESSION_SECRET') }))
     assert.ok(absent.problems.some((p) => p.includes('has no SESSION_SECRET')))
   })

@@ -147,7 +147,11 @@ export function resolveSecret(name, secrets) {
  * issued through /admin/connect replaces it), so it is not required.
  */
 export function requiredSecrets(secrets, { production }) {
-  const get = (k) => (process.env[k] ?? secrets?.[k] ?? '').toString().trim()
+  // A "@worker" value is unknown here (it lives on the Worker): never judged as a wrong value.
+  const get = (k) => {
+    const v = (process.env[k] ?? secrets?.[k] ?? '').toString().trim()
+    return isWorkerOnly(v) ? '' : v
+  }
   const required = ['SESSION_SECRET', 'PUBLIC_SITE_URL', 'PAYMENT_PROVIDER', 'MAIL_PROVIDER', 'MAIL_FROM']
   const providers = get('PAYMENT_PROVIDER').split(',').map((p) => p.trim()).filter(Boolean)
   if (providers.includes('stripe')) required.push('STRIPE_SECRET_KEY', 'STRIPE_WEBHOOK_SECRET')
