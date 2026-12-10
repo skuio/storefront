@@ -8,7 +8,9 @@ import { requireOwner } from '../../lib/admin'
  * Every order on file, newest first: search by order number (with or without the prefix), email or name; filter by
  * status and by source (the store's own, or copied from an earlier platform, tagged with the number it was placed
  * under); 50 to a page; each row opens to items, totals, ship-to, payment, discount and partner, SKU.io reference
- * and tracking. Read-only: operations happen in SKU.io once connected.
+ * and tracking. Read-only: operations happen in SKU.io once connected. An order whose address needs a look before it
+ * ships (`addressReview`: the card's billing country differs, or address validation could not confirm it) is marked
+ * in its row and says why when opened.
  */
 export const prerender = false
 
@@ -105,8 +107,18 @@ const addr = (a: Order['shippingAddress'] | null) =>
                   <span class="w-24 text-right font-semibold text-ink">{fmt(o.total)}</span>
                   <span class:list={['w-32 text-right text-xs font-semibold tracking-wide uppercase', tone[o.status] ?? 'text-ink']}>{statusLabel[o.status] ?? o.status}</span>
                   {from && <span class="mono rounded-full bg-white/5 px-2 py-0.5 text-[10px] tracking-wider text-body uppercase" title={`Copied from ${from}`}>{from} {o.metadata.original_number}</span>}
+                  {o.addressReview && <span class="rounded-full border border-amber-500/50 px-2 py-0.5 text-[10px] font-semibold tracking-wider text-amber-500 uppercase" data-address-review-badge>⚠ Check address</span>}
                 </summary>
                 <div class="grid gap-4 border-t border-rule bg-panel/40 px-4 py-4 text-sm sm:grid-cols-2">
+                  {o.addressReview && (
+                    <div class="rounded-md border border-amber-500/50 px-3 py-2 sm:col-span-2" role="note" data-address-review>
+                      <p class="font-semibold text-amber-500">⚠ Address needs review before shipping</p>
+                      <ul class="mt-1 list-disc space-y-0.5 pl-5">
+                        {o.addressReview.reasons.map((r) => <li data-reason={r.code}>{r.message}</li>)}
+                      </ul>
+                      <p class="mt-1 text-xs text-body/60">Flagged {date(o.addressReview.flaggedAt)}. Confirm the address with the buyer before it ships.</p>
+                    </div>
+                  )}
                   <div>
                     <p class="text-xs font-semibold tracking-wide text-body/60 uppercase">Items</p>
                     <ul class="mt-1 space-y-1">

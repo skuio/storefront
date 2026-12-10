@@ -119,7 +119,7 @@ export function stripePayments(options: StripePaymentOptions): PaymentAdapter {
       if (intentId && !params.get('session_id')) {
         const pi = await stripe.paymentIntents.retrieve(intentId, { expand: [...SETTLEMENT_EXPAND] })
         if (pi.metadata?.order_id !== order.id) return []
-        return pi.status === 'succeeded' ? [{ ...paidFromIntent(pi), ...settlementFields(pi) } as PaymentEvent] : []
+        return pi.status === 'succeeded' ? [{ ...paidFromIntent(pi), ...settlementFields(pi), ...billingFields(pi) } as PaymentEvent] : []
       }
       const sessionId = params.get('session_id')
       if (!sessionId) return []
@@ -570,6 +570,24 @@ export function settlementOf(pi: Stripe.PaymentIntent): PaymentSettlement | null
   }
 }
 
+/**
+ * The payer's billing country and postcode from a PaymentIntent whose `latest_charge` is expanded: the charge's
+ * `billing_details.address`, else the card's issuing country. Compared with the ship-to when the order is marked
+ * paid (address review). Exported for tests.
+ */
+export function billingOf(pi: Stripe.PaymentIntent): Address | null {
+  const charge = typeof pi.latest_charge === 'object' && pi.latest_charge ? pi.latest_charge : null
+  const a = charge?.billing_details?.address
+  const country = a?.country || charge?.payment_method_details?.card?.country || null
+  if (!country) return null
+  return { country: country.toUpperCase(), ...(a?.country && a.postal_code ? { postalCode: a.postal_code } : {}) }
+}
+
+function billingFields(pi: Stripe.PaymentIntent): { billingAddress?: Address } {
+  const billingAddress = billingOf(pi)
+  return billingAddress ? { billingAddress } : {}
+}
+
 function settlementFields(pi: Stripe.PaymentIntent): { settlement?: PaymentSettlement } {
   const settlement = settlementOf(pi)
   return settlement ? { settlement } : {}
@@ -586,7 +604,7 @@ async function withSettlement(stripe: Stripe, events: PaymentEvent[]): Promise<P
       try {
         const pi = await stripe.paymentIntents.retrieve(event.reference, { expand: [...SETTLEMENT_EXPAND] })
         const used = usedMethodLabel(pi)
-        return { ...event, ...settlementFields(pi), ...(used ? { methodLabel: used } : {}) }
+        return { ...event, ...settlementFields(pi), ...billingFields(pi), ...(used ? { methodLabel: used } : {}) }
       } catch (e) {
         console.error('stripe: could not read the settlement for', event.reference, e instanceof Error ? e.message : String(e))
         return event
@@ -794,7 +812,7 @@ export function stripeExpress(options: StripeExpressOptions): StripeExpress {
         if ((e as { code?: string })?.code !== 'payment_intent_unexpected_state') throw e
       }
       const pi = await stripe.paymentIntents.retrieve(intentId, { expand: [...SETTLEMENT_EXPAND] })
-      return pi.status === 'succeeded' ? [{ ...paidFromIntent(pi), ...settlementFields(pi) } as PaymentEvent] : []
+      return pi.status === 'succeeded' ? [{ ...paidFromIntent(pi), ...settlementFields(pi), ...billingFields(pi) } as PaymentEvent] : []
     },
 
     async release(intentId) {
@@ -869,6 +887,9 @@ function paidEvent(session: Stripe.Checkout.Session): PaymentEvent {
     methodLabel: allowedMethodLabel(session.payment_method_types),
     paidAt: new Date().toISOString(),
     ...(typeof session.livemode === 'boolean' ? { livemode: session.livemode } : {}),
+    ...(session.customer_details?.address?.country
+      ? { billingAddress: { country: session.customer_details.address.country.toUpperCase(), ...(session.customer_details.address.postal_code ? { postalCode: session.customer_details.address.postal_code } : {}) } }
+      : {}),
     ...(typeof session.amount_total === 'number' ? { amount: { amount: session.amount_total, currency } } : {}),
     adjustments: {
       discount: { amount: discount, currency },

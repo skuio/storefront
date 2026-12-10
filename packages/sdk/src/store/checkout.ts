@@ -1,9 +1,10 @@
-import { checkAddressFormat } from '../address'
+import { checkAddressCountry, checkAddressFormat } from '../address'
+import { mergeAddressReview, validationReviewReasons } from '../address-review'
 import { MAX_CART_LINES } from '../cart'
 import { commissionAmount, discountAmount, findDiscount, normalizeDiscountCode, publicDiscount, quantityLabel, quantityTier, type DiscountCode, type QuantityDiscount } from '../discounts'
 import type { DbStatement } from '../db/driver'
 import { regionForCountry, shippingForRegion, type ShippingOption } from '../shipping'
-import type { Address, AppliedDiscount, Order } from '../types'
+import type { Address, AddressReview, AppliedDiscount, Order } from '../types'
 import type { CatalogService } from './catalog'
 import type { StoreContext } from './context'
 import { newId, randomToken } from './crypto'
@@ -11,7 +12,7 @@ import { normalizeEmail } from './customers'
 import { invalid } from './errors'
 import type { EventsService } from './events'
 import type { OrdersService } from './orders'
-import { cleanAddress } from './rows'
+import { addressReviewJson, cleanAddress } from './rows'
 
 export interface CheckoutItem {
   sku: string
@@ -87,6 +88,8 @@ export interface PricedOrderSpec {
   appliedDiscount: AppliedDiscount | null
   /** Extra fields for the order's `created` event. */
   createdEvent: Record<string, unknown>
+  /** Reasons to check the address before shipping, found at checkout (address validation); null for none. */
+  addressReview?: AddressReview | null
 }
 
 export const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -176,18 +179,21 @@ export class CheckoutService {
     const details: Record<string, string> = {}
     const email = normalizeEmail(input.email ?? '')
     if (!EMAIL.test(email)) details.email = 'must be a valid email address'
-    const shipTo = checkShippingAddress(input.shippingAddress, details)
+    const shipTo = checkShippingAddress(input.shippingAddress, details, { shipToCountries: this.ctx.config.shipToCountries })
     if (this.ctx.config.checkout.collectPhone && !input.walletContact && !input.phone?.trim()) details.phone = 'is required'
     let quote: Quote | null = null
     try {
       quote = await this.quote(input.items, shipTo.country ?? '', input.shippingOptionId, input.discountCode)
     } catch (error) {
-      if (error instanceof Error && 'details' in error) Object.assign(details, (error as { details: Record<string, string> | null }).details ?? {})
+      // The address checks speak first: "did you mean United States?" beats "is not a country this store ships to".
+      if (error instanceof Error && 'details' in error) for (const [k, v] of Object.entries((error as { details: Record<string, string> | null }).details ?? {})) details[k] ??= v
       else throw error
     }
     if (Object.keys(details).length || !quote) throw invalid('Checkout is incomplete', details)
 
-    const metadata = Object.fromEntries(Object.entries(input.metadata ?? {}).filter(([, v]) => typeof v === 'string').slice(0, 20))
+    const metadata: Record<string, string> = Object.fromEntries(Object.entries(input.metadata ?? {}).filter(([, v]) => typeof v === 'string').slice(0, 20))
+    const validation = await this.validateAddress(shipTo)
+    if (validation.metadata) Object.assign(metadata, validation.metadata)
     return this.placePricedOrder({
       email,
       name: input.name?.trim() || shipTo.name || null,
@@ -208,12 +214,39 @@ export class CheckoutService {
       discountPartner: quote.discountCode?.partner ?? null,
       commission: quote.commission,
       appliedDiscount: appliedDiscount(quote),
+      addressReview: validation.review,
       createdEvent: {
         ...(quote.discountCode ? { discount_code: normalizeDiscountCode(quote.discountCode.code) } : {}),
         ...(quote.quantityTier ? { quantity_tier: quote.quantityTier.minQuantity } : {}),
         ...(quote.discount ? { discount: quote.discount } : {}),
       },
     })
+  }
+
+  /**
+   * Ask the store's address validator (if any, and if it covers the country) about the ship-to. Never refuses and
+   * never throws: a verdict that cannot confirm the address becomes an `address_unconfirmed` review reason, and a
+   * timeout or error is logged and recorded as `address_validation: unavailable`. Only the address is sent.
+   */
+  private async validateAddress(shipTo: Address): Promise<{ review: AddressReview | null; metadata: Record<string, string> | null }> {
+    const validator = this.ctx.addressValidator
+    const country = shipTo.country ?? ''
+    if (!validator || !country || !validator.supports(country)) return { review: null, metadata: null }
+    const address: Address = { line1: shipTo.line1, line2: shipTo.line2, city: shipTo.city, state: shipTo.state, postalCode: shipTo.postalCode, country }
+    try {
+      const result = await validator.validate(address)
+      const reasons = validationReviewReasons(result, shipTo)
+      return {
+        review: mergeAddressReview(null, reasons, this.ctx.now()),
+        metadata: {
+          address_validation: result.confirmed ? 'confirmed' : 'unconfirmed',
+          ...(result.confirmed ? {} : { address_validation_notes: [result.otherCountry ? `country ${result.otherCountry}` : '', ...result.problems].filter(Boolean).join('; ').slice(0, 450) }),
+        },
+      }
+    } catch (error) {
+      this.ctx.log('checkout: address validation unavailable; taking the order without it', { provider: validator.id, error: error instanceof Error ? error.message : String(error) })
+      return { review: null, metadata: { address_validation: 'unavailable' } }
+    }
   }
 
   /**
@@ -236,9 +269,9 @@ export class CheckoutService {
         .prepare(
           `INSERT INTO orders (id, number, status, payment_status, currency, subtotal, shipping, tax, discount, total, customer_id, email,
              shipping_address_json, billing_address_json, shipping_method_code, shipping_method_name, notes, metadata_json, access_key, created_at, updated_at,
-             discount_code, discount_partner, partner_commission, discount_type, discount_label, discount_percent)
+             discount_code, discount_partner, partner_commission, discount_type, discount_label, discount_percent, address_review_json)
            VALUES (?, (SELECT MAX(COALESCE(MAX(number), 0) + 1, ?) FROM orders), 'pending_payment', 'unpaid', ?, ?, ?, ?, ?, ?, (SELECT id FROM customers WHERE email = ?), ?,
-             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+             ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .bind(
           orderId,
@@ -265,7 +298,8 @@ export class CheckoutService {
           spec.commission,
           spec.appliedDiscount?.type ?? null,
           spec.appliedDiscount?.label ?? null,
-          spec.appliedDiscount?.percentOff ?? null
+          spec.appliedDiscount?.percentOff ?? null,
+          addressReviewJson(spec.addressReview ?? null)
         ),
       ...spec.lines.map((l, i) =>
         db
@@ -273,6 +307,7 @@ export class CheckoutService {
           .bind(newId('lin'), orderId, l.sku, l.name, l.quantity, l.unitAmount, l.totalAmount, l.image, i)
       ),
       this.events.statement(orderId, 'created', { lines: spec.lines.length, total: spec.total, ...spec.createdEvent }),
+      ...(spec.addressReview ? [this.events.statement(orderId, 'address_review_flagged', { codes: spec.addressReview.reasons.map((r) => r.code) })] : []),
     ]
     await db.batch(statements)
     return this.orders.require(orderId)
@@ -281,16 +316,18 @@ export class CheckoutService {
 
 /**
  * Clean a shipping address and report what it is missing into `details` (keys `shipping_address.*`). The country is
- * upper-cased and the country's own format (state, postal code) is checked.
+ * upper-cased, the country's own format (state, postal code) is checked, and an address that looks like it belongs to
+ * another country (a US state and ZIP with United Kingdom chosen) is refused on `shipping_address.country`, naming the
+ * likely country when it is in `shipToCountries`.
  */
-export function checkShippingAddress(address: Address | null | undefined, details: Record<string, string>): Address {
+export function checkShippingAddress(address: Address | null | undefined, details: Record<string, string>, options: { shipToCountries?: string[] } = {}): Address {
   const shipTo = cleanAddress(address) ?? {}
   if (!shipTo.name) details['shipping_address.name'] = 'is required'
   if (!shipTo.line1) details['shipping_address.line1'] = 'is required'
   if (!shipTo.city) details['shipping_address.city'] = 'is required'
   if (!shipTo.country || shipTo.country.length !== 2) details['shipping_address.country'] = 'is required'
   else shipTo.country = shipTo.country.toUpperCase()
-  if (shipTo.country) Object.assign(details, checkAddressFormat(shipTo))
+  if (shipTo.country) Object.assign(details, checkAddressFormat(shipTo), checkAddressCountry(shipTo, options))
   return shipTo
 }
 

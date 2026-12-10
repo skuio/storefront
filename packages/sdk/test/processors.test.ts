@@ -4,7 +4,7 @@ import { defineStorefront, flatRate, freeShipping } from '../src'
 import { applyPaymentEvents, PaymentWebhookError } from '../src/payments'
 import { btcpayPayments, validSignature } from '../src/payments/btcpay'
 import { decimal, paypalExpress, paypalPayments } from '../src/payments/paypal'
-import { eventsFromStripe, settlementOf, stripeExpress, stripePayments } from '../src/payments/stripe'
+import { billingOf, eventsFromStripe, settlementOf, stripeExpress, stripePayments } from '../src/payments/stripe'
 import { placeOrder, rig, seed } from './helpers'
 
 const config = defineStorefront({
@@ -579,5 +579,52 @@ describe('processor fees (payment settlement)', () => {
     const { manualPayments } = await import('../src/payments/manual')
     expect(manualPayments().settlement).toBeUndefined()
     expect(btcpayPayments({ serverUrl: 'https://btcpay.test', storeId: 's', apiKey: 'k', webhookSecret: 'w' }).settlement).toBeUndefined()
+  })
+})
+
+describe('processor billing address (address review)', () => {
+  it('stripe: the charge billing address, else the card country; the session address on the bare event', async () => {
+    const pi = (charge: unknown) => ({ id: 'pi_1', status: 'succeeded', currency: 'usd', amount: 100, metadata: {}, latest_charge: charge }) as unknown as Stripe.PaymentIntent
+    expect(billingOf(pi({ id: 'ch', billing_details: { address: { country: 'us', postal_code: '31008' } } }))).toEqual({ country: 'US', postalCode: '31008' })
+    expect(billingOf(pi({ id: 'ch', billing_details: { address: { country: null } }, payment_method_details: { card: { country: 'US' } } }))).toEqual({ country: 'US' })
+    expect(billingOf(pi('ch_unexpanded'))).toBeNull()
+
+    const events = eventsFromStripe({
+      type: 'checkout.session.completed',
+      data: { object: { id: 'cs', client_reference_id: 'ord_1', payment_status: 'paid', currency: 'usd', payment_intent: 'pi_1', customer_details: { address: { country: 'US', postal_code: '31008' } }, total_details: {} } },
+    } as unknown as Stripe.Event)
+    expect(events[0]).toMatchObject({ type: 'paid', billingAddress: { country: 'US', postalCode: '31008' } })
+  })
+
+  it('stripe: the webhook carries the billing address into the paid order\'s review', async () => {
+    const r = rig({}, config)
+    await seed(r.store)
+    const order = await placeOrder(r.store, { shippingAddress: { name: 'B', line1: '1 Rue', city: 'Toronto', state: 'ON', postalCode: 'M5V 2T6', country: 'CA' }, shippingOptionId: 'intl' })
+    const retrieve = vi.fn(async () => ({
+      id: 'pi_1', status: 'succeeded', currency: 'usd', amount: 113900, amount_received: 113900, payment_method_types: ['card'], metadata: { order_id: order.id },
+      latest_charge: { id: 'ch_1', amount_captured: 113900, balance_transaction: null, billing_details: { address: { country: 'US', postal_code: '10001' } } },
+    }))
+    const session = { id: 'cs_1', client_reference_id: order.id, payment_status: 'paid', currency: 'usd', amount_total: 113900, payment_intent: 'pi_1', payment_method_types: ['card'], total_details: {} }
+    const stripe = { paymentIntents: { retrieve }, webhooks: { constructEventAsync: vi.fn(async () => ({ type: 'checkout.session.completed', data: { object: session } })) } } as unknown as Stripe
+    const events = await stripePayments({ stripe, webhookSecret: 'w' }).handleWebhook(new Request('https://s.test', { method: 'POST', headers: { 'stripe-signature': 's' }, body: '{}' }), { store: r.store, siteUrl: '' })
+    const [paid] = await applyPaymentEvents(r.store, events)
+    expect(paid!.addressReview!.reasons.map((x) => x.code)).toEqual(['billing_country_mismatch'])
+  })
+
+  it('paypal: the payer country from the captured order', async () => {
+    const { store, order } = await discountedOrder()
+    const completed = {
+      id: 'PP1', status: 'COMPLETED', payer: { address: { country_code: 'GB' } },
+      purchase_units: [{ custom_id: order.id, payments: { captures: [{ id: 'CAP1', status: 'COMPLETED', amount: { currency_code: 'USD', value: '989.10' } }] } }],
+    }
+    const { fetch } = fakeFetch({
+      'POST https://api-m.sandbox.paypal.com/v1/oauth2/token': () => ({ body: { access_token: 'A', expires_in: 3600 } }),
+      'POST https://api-m.sandbox.paypal.com/v2/checkout/orders/PP1/capture': () => ({ body: completed }),
+      'GET https://api-m.sandbox.paypal.com/v2/checkout/orders/PP1': () => ({ body: { id: 'PP1', status: 'APPROVED', purchase_units: [{ custom_id: order.id }] } }),
+    })
+    const events = await paypalPayments({ clientId: 'c', clientSecret: 's', webhookId: 'W', fetch }).verifyReturn!(new URLSearchParams('token=PP1'), order, { store, siteUrl: '' })
+    expect(events[0]).toMatchObject({ type: 'paid', billingAddress: { country: 'GB' } })
+    const [paid] = await applyPaymentEvents(store, events)
+    expect(paid!.addressReview!.reasons).toEqual([{ code: 'billing_country_mismatch', message: "The payment's billing address is in United Kingdom, but the order ships to United States." }])
   })
 })

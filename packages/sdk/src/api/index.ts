@@ -600,7 +600,7 @@ export {
   serializeOrder, serializeFulfillment, serializeProduct, serializeCategory, serializeQuote, absoluteImageUrl,
   type ImageUrlResolver, type SerializeProductOptions,
   serializePayout, serializePayoutLine, serializeRefund,
-  type ApiOrder, type ApiOrderPayment, type ApiRefund, type SerializeOrderOptions, type ApiFulfillment, type ApiProduct, type ApiCategory, type ApiQuote,
+  type ApiOrder, type ApiAddressReview, type ApiOrderPayment, type ApiRefund, type SerializeOrderOptions, type ApiFulfillment, type ApiProduct, type ApiCategory, type ApiQuote,
   type ApiPayout, type ApiPayoutLine,
 } from './serialize'
 export { ValidationError } from './validate'

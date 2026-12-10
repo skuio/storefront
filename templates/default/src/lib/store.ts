@@ -8,6 +8,7 @@ import { stripePayments } from '@skuio/storefront/payments/stripe'
 import { paypalPayments } from '@skuio/storefront/payments/paypal'
 import { btcpayPayments } from '@skuio/storefront/payments/btcpay'
 import { bitcoinPayments } from '@skuio/storefront/payments/bitcoin'
+import { googleAddressValidation } from '@skuio/storefront/address-validation'
 import config from '../../storefront.config'
 // Hosting seam: astro.config.mjs points `~host` at host.cloudflare.ts or host.node.ts (STORE_HOST).
 import { database, platformEnv } from '~host'
@@ -55,7 +56,11 @@ export function store(ctx: StoreContext): Store {
     ORDER_NOTIFICATION_EMAIL: readEnv(ctx, 'ORDER_NOTIFICATION_EMAIL'),
     QUOTE_NOTIFICATION_EMAIL: readEnv(ctx, 'QUOTE_NOTIFICATION_EMAIL'),
   }
-  const created = createStore({ db, config, env, mail: mail(ctx) })
+  // Optional: Google Address Validation flags (never refuses) a ship-to it cannot confirm, as `address_review` on the
+  // order. Only the address fields are sent; a slow or failing call takes the order without it.
+  const validationKey = readEnv(ctx, 'GOOGLE_ADDRESS_VALIDATION_KEY')
+  const addressValidator = validationKey ? googleAddressValidation({ apiKey: validationKey, fetch: (url, init) => fetch(url, init) }) : undefined
+  const created = createStore({ db, config, env, mail: mail(ctx), addressValidator })
   ctx.locals.store = created
   return created
 }

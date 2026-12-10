@@ -1,3 +1,4 @@
+import type { AddressValidator } from '../address-validation'
 import type { StorefrontConfig } from '../config'
 import type { Database } from '../db/driver'
 import type { MailAdapter } from '../mail/types'
@@ -20,6 +21,8 @@ export interface StoreContext {
   config: StorefrontConfig
   env: StoreEnv
   mail: MailAdapter
+  /** Optional server-side address validation, consulted by checkout; it only flags (address_review), never refuses. */
+  addressValidator?: AddressValidator
   /** ISO timestamp, injectable for tests. */
   now(): string
   siteUrl: string

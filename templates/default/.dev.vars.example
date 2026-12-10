@@ -50,3 +50,11 @@ ORDER_NOTIFICATION_EMAIL=
 # Who hears about quote requests and answers; falls back to ORDER_NOTIFICATION_EMAIL (optional).
 QUOTE_NOTIFICATION_EMAIL=
 CONTACT_NOTIFICATION_EMAIL=
+
+# Optional: Google Places suggestions on the checkout address line, which fill the city, state, postcode and country.
+# A BROWSER key (it is rendered into the page): restrict it to this site's referrers and to "Maps JavaScript API" +
+# "Places API (New)". Unset = the plain address form.
+GOOGLE_PLACES_BROWSER_KEY=
+# Optional: Google Address Validation when an order is placed. A SERVER key restricted to "Address Validation API".
+# It only flags (address_review: address_unconfirmed on the order); it never refuses one, and fails open in 2.5 s.
+GOOGLE_ADDRESS_VALIDATION_KEY=

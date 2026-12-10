@@ -561,6 +561,29 @@ components:
         customer: { type: object, properties: { id: { type: string }, email: { type: string }, name: { type: [string, 'null'] }, phone: { type: [string, 'null'] } } }
         shipping_address: { $ref: '#/components/schemas/Address' }
         billing_address: { oneOf: [{ $ref: '#/components/schemas/Address' }, { type: 'null' }] }
+        address_review:
+          type: [object, 'null']
+          description: >-
+            Reasons to confirm the shipping address with the buyer before shipping (0.15.0+); null when there is nothing
+            to review. Billing reasons are written in the same batch that marks the order paid. Treat an unknown code as
+            a reason to review.
+          required: [reasons, flagged_at]
+          properties:
+            reasons:
+              type: array
+              items:
+                type: object
+                required: [code, message]
+                properties:
+                  code:
+                    type: string
+                    enum: [billing_country_mismatch, billing_postcode_mismatch, address_unconfirmed]
+                    description: >-
+                      `billing_country_mismatch`: the processor's billing country differs from the shipping country.
+                      `billing_postcode_mismatch`: and the billing postcode equals the shipping postcode (the buyer
+                      likely picked the wrong country). `address_unconfirmed`: address validation could not confirm it.
+                  message: { type: string, description: A sentence for the person who ships the order. }
+            flagged_at: { type: string, format: date-time, description: When the newest reason was added. }
         shipping_method: { type: [object, 'null'], properties: { code: { type: string }, name: { type: string } } }
         lines: { type: array, items: { $ref: '#/components/schemas/OrderLine' } }
         fulfillments: { type: array, items: { $ref: '#/components/schemas/Fulfillment' } }

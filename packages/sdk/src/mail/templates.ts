@@ -1,4 +1,5 @@
 import type { StorefrontConfig } from '../config'
+import { addressReviewSummary } from '../address-review'
 import { formatMoney } from '../money'
 import type { Address, Fulfillment, Order, OrderRefund, StoreQuote } from '../types'
 
@@ -224,9 +225,11 @@ export function merchantNewOrderMail(order: Order, ctx: MailContext): RenderedMa
   const { config } = ctx
   const number = `${config.orders.numberPrefix}${order.number}`
   const ship = addressLines(order.shippingAddress)
+  const review = order.addressReview ? addressReviewSummary(order.addressReview) : null
   const text = [
     `New order ${number} — ${formatMoney(order.total, config.locale)}`,
     '',
+    ...(review ? [review, ''] : []),
     ...linesText(order, config.locale),
     '',
     `Customer: ${order.customer.name ?? '(not given)'}`,
@@ -243,10 +246,10 @@ export function merchantNewOrderMail(order: Order, ctx: MailContext): RenderedMa
   const html = layout(
     config,
     `New order ${number}`,
-    `<pre style="font-family:ui-monospace,Menlo,monospace;font-size:13px;white-space:pre-wrap;margin:0">${escapeHtml(text)}</pre>`,
+    `${review ? `<p style="margin:0 0 16px;padding:12px 14px;border:1px solid #f59e0b;background:#fffbeb;border-radius:6px;font-size:14px;color:#78350f"><strong>${escapeHtml(review)}</strong></p>` : ''}<pre style="font-family:ui-monospace,Menlo,monospace;font-size:13px;white-space:pre-wrap;margin:0">${escapeHtml(text)}</pre>`,
     escapeHtml(config.name)
   )
-  return { subject: `New order ${number} — ${formatMoney(order.total, config.locale)}`, html, text }
+  return { subject: `${review ? '⚠ Check address: ' : ''}New order ${number} — ${formatMoney(order.total, config.locale)}`, html, text }
 }
 
 /** Where a buyer opens a quote without signing in: the access key is the credential. */

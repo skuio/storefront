@@ -47,6 +47,8 @@ interface PayPalRefund {
 interface PayPalOrder {
   id: string
   status: string
+  /** The PayPal account holder; `address` is often just `country_code`. */
+  payer?: { address?: { country_code?: string; postal_code?: string } }
   links?: PayPalLink[]
   purchase_units?: { custom_id?: string; reference_id?: string; amount?: { currency_code: string; value: string }; payments?: { captures?: PayPalCapture[] } }[]
 }
@@ -363,11 +365,18 @@ function eventsFromOrder(o: PayPalOrder, live: boolean): PaymentEvent[] {
   const unit = o.purchase_units?.[0]
   const capture = unit?.payments?.captures?.find((c) => c.status === 'COMPLETED')
   if (!capture) return [{ type: 'ignored', reason: `PayPal order ${o.id} is ${o.status} with no completed capture` }]
-  return [paidFromCapture({ ...capture, custom_id: capture.custom_id ?? unit?.custom_id }, live)]
+  return [paidFromCapture({ ...capture, custom_id: capture.custom_id ?? unit?.custom_id }, live, payerAddress(o))]
+}
+
+/** The payer's country (and postcode, when PayPal has one), compared with the ship-to for the address review. */
+function payerAddress(o: PayPalOrder): Address | null {
+  const a = o.payer?.address
+  if (!a?.country_code) return null
+  return { country: a.country_code.toUpperCase(), ...(a.postal_code ? { postalCode: a.postal_code } : {}) }
 }
 
 /** `live`: the adapter talks to api-m.paypal.com (PAYPAL_ENV=live), not the sandbox. */
-function paidFromCapture(c: PayPalCapture, live: boolean): PaymentEvent {
+function paidFromCapture(c: PayPalCapture, live: boolean, billing: Address | null = null): PaymentEvent {
   if (!c.custom_id) return { type: 'ignored', reason: `capture ${c.id} has no custom_id` }
   if (c.status !== 'COMPLETED') return { type: 'ignored', reason: `capture ${c.id} is ${c.status}` }
   const currency = (c.amount?.currency_code ?? 'USD').toLowerCase()
@@ -380,6 +389,7 @@ function paidFromCapture(c: PayPalCapture, live: boolean): PaymentEvent {
     methodLabel: 'PayPal',
     paidAt: new Date().toISOString(),
     livemode: live,
+    ...(billing ? { billingAddress: billing } : {}),
     ...(c.amount ? { amount: { amount: minor(c.amount.value, currency), currency } } : {}),
     ...(settlement ? { settlement } : {}),
   }
@@ -431,7 +441,7 @@ export interface PayPalExpress {
 }
 
 interface PayPalOrderDetail extends PayPalOrder {
-  payer?: { email_address?: string; name?: { given_name?: string; surname?: string }; phone?: { phone_number?: { national_number?: string } } }
+  payer?: NonNullable<PayPalOrder['payer']> & { email_address?: string; name?: { given_name?: string; surname?: string }; phone?: { phone_number?: { national_number?: string } } }
   purchase_units?: (NonNullable<PayPalOrder['purchase_units']>[number] & {
     shipping?: { name?: { full_name?: string }; address?: { address_line_1?: string; address_line_2?: string; admin_area_2?: string; admin_area_1?: string; postal_code?: string; country_code?: string } }
   })[]

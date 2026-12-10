@@ -1,3 +1,4 @@
+import type { AddressValidator } from '../address-validation'
 import type { StorefrontConfig } from '../config'
 import type { Database } from '../db/driver'
 import { consoleMail } from '../mail/console'
@@ -18,13 +19,19 @@ import { SessionsService } from './sessions'
 
 export const STORE_PLATFORM_VERSION = '2.2.0'
 /** The `@skuio/storefront` package version, reported as `sdk_version` by `GET /health`. A test keeps it equal to package.json. */
-export const SDK_VERSION = '0.14.0'
+export const SDK_VERSION = '0.15.0'
 
 export interface StoreOptions {
   db: Database
   config: StorefrontConfig
   env?: StoreEnv
   mail?: MailAdapter
+  /**
+   * Optional server-side address validation (`googleAddressValidation` from `@skuio/storefront/address-validation`).
+   * Checkout consults it for the countries it covers and flags what it cannot confirm (`address_review`); it never
+   * refuses an order, and a slow or failing service changes nothing.
+   */
+  addressValidator?: AddressValidator
   /** Injectable clock for tests. */
   clock?: () => Date
   /** How long an isolate keeps a catalog snapshot. 0 disables the cache. */
@@ -80,6 +87,7 @@ export function createStore(options: StoreOptions): Store {
     config: options.config,
     env,
     mail: options.mail ?? consoleMail(),
+    ...(options.addressValidator ? { addressValidator: options.addressValidator } : {}),
     now: () => clock().toISOString(),
     siteUrl: (env.PUBLIC_SITE_URL || options.config.url).replace(/\/+$/, ''),
     log: options.log ?? ((message, data) => console.warn(message, data === undefined ? '' : JSON.stringify(data))),
@@ -134,6 +142,8 @@ export function createStore(options: StoreOptions): Store {
 }
 
 export type { StoreContext, StoreEnv } from './context'
+export type { AddressValidator, AddressValidationResult, FetchLike } from '../address-validation'
+export { billingReviewReasons, validationReviewReasons, mergeAddressReview, addressReviewSummary } from '../address-review'
 export type { Database, DbStatement, DbValue } from '../db/driver'
 export { bindable } from '../db/driver'
 export { StoreError, type StoreErrorCode } from './errors'

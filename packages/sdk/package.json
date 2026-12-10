@@ -1,7 +1,7 @@
 {
   "name": "@skuio/storefront",
-  "version": "0.14.0",
-  "description": "The store platform behind SKU.io storefronts: catalog, checkout, orders, buyer portal and the Store API over one SQL driver — Cloudflare D1 or SQLite on any Node host. Framework-agnostic; pairs with the Astro reference template.",
+  "version": "0.15.0",
+  "description": "The store platform behind SKU.io storefronts: catalog, checkout, orders, buyer portal and the Store API over one SQL driver \u2014 Cloudflare D1 or SQLite on any Node host. Framework-agnostic; pairs with the Astro reference template.",
   "license": "MIT",
   "type": "module",
   "repository": {
@@ -65,6 +65,10 @@
     "./db/sqlite": {
       "types": "./dist/db/sqlite.d.ts",
       "import": "./dist/db/sqlite.js"
+    },
+    "./address-validation": {
+      "types": "./dist/address-validation.d.ts",
+      "import": "./dist/address-validation.js"
     },
     "./db/migrations/*": "./db/migrations/*",
     "./package.json": "./package.json"

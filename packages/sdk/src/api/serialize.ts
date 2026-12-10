@@ -78,6 +78,12 @@ export interface ApiRefund {
   updated_at: string
 }
 
+export interface ApiAddressReview {
+  reasons: { code: 'billing_country_mismatch' | 'billing_postcode_mismatch' | 'address_unconfirmed'; message: string }[]
+  /** ISO 8601: when the newest reason was added. */
+  flagged_at: string
+}
+
 /** What `serializeOrder` needs to know beyond the order. */
 export interface SerializeOrderOptions {
   /** Ids of the payment adapters that can refund (have `refund()`). Omitted: none, so `refundable` is false. */
@@ -106,6 +112,11 @@ export interface ApiOrder {
   customer: { id: string; email: string; name: string | null; phone: string | null }
   shipping_address: ApiAddress
   billing_address: ApiAddress | null
+  /**
+   * Reasons to check the shipping address before shipping it (0.15.0+); null when there is nothing to review.
+   * Written in the same batch that marks the order paid, so a paid order is never served without it.
+   */
+  address_review: ApiAddressReview | null
   shipping_method: { code: string; name: string } | null
   lines: { id: string; sku: string; name: string; quantity: number; unit_amount: ApiMoney; total_amount: ApiMoney; fulfilled_quantity: number }[]
   fulfillments: ApiFulfillment[]
@@ -269,6 +280,7 @@ export function serializeOrder(o: Order, numberPrefix = '', options: SerializeOr
     customer: { id: o.customer.id, email: o.customer.email, name: o.customer.name, phone: o.customer.phone },
     shipping_address: address(o.shippingAddress) ?? { name: null, line1: null, line2: null, city: null, state: null, postal_code: null, country: null },
     billing_address: address(o.billingAddress),
+    address_review: o.addressReview ? { reasons: o.addressReview.reasons.map((r) => ({ code: r.code, message: r.message })), flagged_at: o.addressReview.flaggedAt } : null,
     shipping_method: o.shippingMethod,
     lines: o.lines.map((l) => ({
       id: l.id,

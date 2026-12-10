@@ -2,7 +2,7 @@
 import { addressFormats, formatMoney, hasInternationalRegion, quantityTier, shippingForRegion } from '@skuio/storefront'
 import BaseLayout from '../../layouts/BaseLayout.astro'
 import Breadcrumbs from '../../components/Breadcrumbs.astro'
-import { config, paymentMethods, store } from '../../lib/store'
+import { config, paymentMethods, readEnv, store } from '../../lib/store'
 import { referredCode } from '../../lib/referral'
 import { resolveImage } from '../../lib/images'
 
@@ -14,6 +14,14 @@ import { resolveImage } from '../../lib/images'
  * Two ways in: Buy Now arrives with ?sku=&quantity= (works without JavaScript,
  * summary rendered here); the cart arrives empty-handed and the script fills
  * the summary and the hidden `items` field from localStorage.
+ *
+ * Wrong-country addresses (SKU-9450: a US address shipped to the UK because the
+ * buyer picked "United Kingdom" one row above "United States"): the store's own
+ * countries are pinned at the top of the list, the destination and its rate are
+ * spelled out beside the pay button, and with GOOGLE_PLACES_BROWSER_KEY set the
+ * address line offers Google Places suggestions that fill every field, the
+ * country included. Without the key the form works exactly as before. The
+ * server refuses what still looks like another country (`checkAddressCountry`).
  */
 export const prerender = false
 
@@ -42,6 +50,14 @@ const options = config.shipping.map((o) => ({
 const countryNames = new Intl.DisplayNames([config.locale], { type: 'region' })
 const countries = config.shipToCountries.map((code) => ({ code, name: countryNames.of(code) ?? code })).sort((a, b) => a.name.localeCompare(b.name))
 const defaultCountry = domestic.countries[0] ?? config.shipToCountries[0]!
+// The store's own countries first, then a separator, then everyone else A–Z: a mis-tap one row off the home country
+// (United Kingdom sits right above United States) is how SXC15034 shipped a Georgia address to Britain.
+const pinnedCodes = domestic.enforced && domestic.countries.length ? domestic.countries : [defaultCountry]
+const pinnedCountries = countries.filter((c) => pinnedCodes.includes(c.code))
+const otherCountries = countries.filter((c) => !pinnedCodes.includes(c.code))
+const firstOption = domestic.options[0] ?? options[0]
+// Google Places suggestions on the address line: a referrer-restricted browser key, public by design. Unset = off.
+const placesKey = readEnv(Astro, 'GOOGLE_PLACES_BROWSER_KEY') ?? null
 // What the region and postal fields are called (State + ZIP code, Province, Postcode…) per country.
 const formats = addressFormats(config.shipToCountries)
 const af = formats[defaultCountry]!
@@ -108,13 +124,23 @@ const labelClass = 'block text-xs font-semibold tracking-wide text-ink uppercase
             <div class="sm:col-span-2">
               <label for="ship_country" class={labelClass}>Country</label>
               <select id="ship_country" name="ship_country" required autocomplete="country" class={inputClass} data-country>
-                {countries.map((c) => <option value={c.code} selected={c.code === defaultCountry}>{c.name}</option>)}
+                {pinnedCountries.map((c) => <option value={c.code} selected={c.code === defaultCountry}>{c.name}</option>)}
+                {otherCountries.length > 0 && pinnedCountries.length > 0 && <option disabled value="" aria-hidden="true">──────────</option>}
+                {otherCountries.map((c) => <option value={c.code} selected={c.code === defaultCountry}>{c.name}</option>)}
               </select>
               <p class="mt-1 hidden text-xs text-accent" data-error-for="shipping_address.country"></p>
             </div>
-            <div class="sm:col-span-2">
+            <div class="relative sm:col-span-2" data-places>
               <label for="ship_line1" class={labelClass}>Address</label>
-              <input id="ship_line1" name="ship_line1" type="text" required autocomplete="shipping address-line1" class={inputClass} />
+              <input id="ship_line1" name="ship_line1" type="text" required autocomplete="shipping address-line1" class={inputClass} data-line1 />
+              {
+                placesKey && (
+                  <>
+                    <ul id="ship_line1_suggestions" role="listbox" aria-label="Address suggestions" hidden class="absolute inset-x-0 z-20 mt-1 max-h-72 overflow-auto rounded-md border border-rule bg-page text-sm shadow-lg" data-places-list></ul>
+                    <p class="sr-only" aria-live="polite" data-places-status></p>
+                  </>
+                )
+              }
               <p class="mt-1 hidden text-xs text-accent" data-error-for="shipping_address.line1"></p>
             </div>
             <div class="sm:col-span-2">
@@ -188,6 +214,7 @@ const labelClass = 'block text-xs font-semibold tracking-wide text-ink uppercase
         </section>
 
         <div>
+          <p class="mb-3 text-sm text-ink" data-destination aria-live="polite">Shipping to <strong>{countryNames.of(defaultCountry) ?? defaultCountry}</strong>{firstOption && <> · {firstOption.label} {firstOption.price.amount ? fmt(firstOption.price) : ''}</>}</p>
           <button type="submit" class="w-full rounded-md bg-accent px-8 py-3.5 text-sm font-bold tracking-wide text-on-accent uppercase transition hover:bg-accent-dark disabled:opacity-60" data-submit>
             <span data-submit-label>Continue to payment</span>
           </button>
@@ -235,13 +262,14 @@ const labelClass = 'block text-xs font-semibold tracking-wide text-ink uppercase
           <div class="flex justify-between"><dt>Shipping</dt><dd class="font-semibold text-ink" data-summary-shipping>{options[0]?.price.amount ? fmt(options[0].price) : 'Free'}</dd></div>
           <div class="flex justify-between border-t border-rule pt-2 text-base"><dt class="font-semibold text-ink">Total</dt><dd class="font-bold text-ink" data-summary-total>{directLine ? fmt({ amount: directSubtotal - directDiscount + (options[0]?.price.amount ?? 0), currency: config.currency }) : '—'}</dd></div>
         </dl>
+        <p class="mt-3 text-xs text-body/80" data-destination>Shipping to <strong>{countryNames.of(defaultCountry) ?? defaultCountry}</strong>{firstOption && <> · {firstOption.label} {firstOption.price.amount ? fmt(firstOption.price) : ''}</>}</p>
       </aside>
     </div>
   </div>
 </BaseLayout>
 
-<script define:vars={{ currency: config.currency, locale: config.locale, direct: !!directLine, preset, tiers: config.quantityDiscounts, directUnits: directLine?.quantity ?? 0, formats }}>
-  window.__checkoutConfig = { currency, locale, direct, preset, tiers, directUnits, formats }
+<script define:vars={{ currency: config.currency, locale: config.locale, direct: !!directLine, preset, tiers: config.quantityDiscounts, directUnits: directLine?.quantity ?? 0, formats, placesKey, shipTo: config.shipToCountries }}>
+  window.__checkoutConfig = { currency, locale, direct, preset, tiers, directUnits, formats, placesKey, shipTo }
 </script>
 <script>
   import { cartStore } from '../../lib/cart.client'
@@ -346,6 +374,20 @@ const labelClass = 'block text-xs font-semibold tracking-wide text-ink uppercase
     const discountCell = document.querySelector<HTMLElement>('[data-summary-discount]')
     if (discountCell) discountCell.textContent = `−${fmt(off)}`
     document.querySelector<HTMLElement>('[data-summary-total]')!.textContent = fmt(subtotal - off + shipping)
+    renderDestination(chosen, shipping)
+  }
+
+  // Say where the order is going, and at what rate, right by the pay button: "Shipping to United Kingdom ·
+  // International shipping $110.00". A buyer who mis-picked the country sees it before paying.
+  function renderDestination(chosen: HTMLInputElement | null, shipping: number) {
+    const select = country as unknown as { selectedIndex: number; options: ArrayLike<{ textContent: string | null }> }
+    const name = select.options[select.selectedIndex]?.textContent?.trim() || country.value
+    const label = chosen?.closest('label')?.querySelector('.font-semibold')?.textContent?.trim() ?? ''
+    const price = shipping ? fmt(shipping) : /free/i.test(label) ? '' : 'Free'
+    const rate = [label, price].filter(Boolean).join(' ')
+    document.querySelectorAll<HTMLElement>('[data-destination]').forEach((el) => {
+      el.innerHTML = `Shipping to <strong>${esc(name)}</strong>${rate ? ` · ${esc(rate)}` : ''}`
+    })
   }
 
   function showErrors(details: Record<string, string> | null, message: string) {
@@ -450,6 +492,179 @@ const labelClass = 'block text-xs font-semibold tracking-wide text-ink uppercase
       showDiscount(null)
     })
   }
+
+  // Google Places suggestions on the address line (GOOGLE_PLACES_BROWSER_KEY). Picking one fills the street, city,
+  // state, postal code and the country, and fires the country's change so the rates and totals follow. Loaded on
+  // first focus; any failure leaves the plain form. A combobox: arrows move, Enter picks, Escape closes.
+  type PlacesLib = {
+    AutocompleteSessionToken: new () => unknown
+    AutocompleteSuggestion: { fetchAutocompleteSuggestions(req: Record<string, unknown>): Promise<{ suggestions: { placePrediction: Prediction | null }[] }> }
+  }
+  type Prediction = { placeId: string; text?: { text: string }; mainText?: { text: string } | null; secondaryText?: { text: string } | null; toPlace(): Place }
+  type Place = { fetchFields(o: { fields: string[] }): Promise<unknown>; addressComponents?: { longText: string | null; shortText: string | null; types: string[] }[] }
+  // Countries that write the house number after the street name.
+  const NUMBER_AFTER = new Set(['DE', 'AT', 'CH', 'NL', 'BE', 'IT', 'ES', 'PT', 'PL', 'SE', 'NO', 'DK', 'FI', 'CZ', 'SK', 'BR', 'MX', 'AR', 'CL', 'CO'])
+
+  function setupPlaces(key: string, shipTo: string[], listEl: HTMLElement) {
+    const input = form.querySelector<HTMLInputElement>('[data-line1]')!
+    const status = form.querySelector<HTMLElement>('[data-places-status]')!
+    input.setAttribute('role', 'combobox')
+    input.setAttribute('aria-autocomplete', 'list')
+    input.setAttribute('aria-expanded', 'false')
+    input.setAttribute('aria-controls', listEl.id)
+    let lib: PlacesLib | null = null
+    let loading: Promise<PlacesLib | null> | null = null
+    let token: unknown = null
+    let items: Prediction[] = []
+    let active = -1
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let seq = 0
+
+    function load(): Promise<PlacesLib | null> {
+      loading ??= new Promise<PlacesLib | null>((resolve) => {
+        const w = window as unknown as { google?: { maps?: { importLibrary?: (n: string) => Promise<unknown> } } }
+        const ready = () => w.google!.maps!.importLibrary!('places').then((l) => resolve(l as PlacesLib), () => resolve(null))
+        if (w.google?.maps?.importLibrary) return void ready()
+        const script = document.createElement('script')
+        script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&loading=async&v=weekly`
+        script.async = true
+        script.onload = () => (w.google?.maps?.importLibrary ? ready() : resolve(null))
+        script.onerror = () => resolve(null)
+        document.head.appendChild(script)
+      }).then((l) => (lib = l))
+      return loading
+    }
+
+    function close() {
+      listEl.hidden = true
+      input.setAttribute('aria-expanded', 'false')
+      input.removeAttribute('aria-activedescendant')
+      active = -1
+    }
+
+    function render() {
+      if (!items.length) return close()
+      listEl.innerHTML =
+        items
+          .map((p, i) => `<li id="ship_line1_option_${i}" role="option" aria-selected="${i === active}" data-index="${i}" class="cursor-pointer px-3 py-2.5 ${i === active ? 'bg-panel-2' : ''}"><span class="font-semibold text-ink">${esc(p.mainText?.text ?? p.text?.text ?? '')}</span> <span class="text-body/70">${esc(p.secondaryText?.text ?? '')}</span></li>`)
+          .join('') + '<li role="presentation" class="px-3 py-1.5 text-right text-[11px] text-body/60">Powered by Google</li>'
+      listEl.hidden = false
+      input.setAttribute('aria-expanded', 'true')
+      if (active >= 0) input.setAttribute('aria-activedescendant', `ship_line1_option_${active}`)
+      else input.removeAttribute('aria-activedescendant')
+    }
+
+    async function search(query: string) {
+      const mine = ++seq
+      const l = lib ?? (await load())
+      if (!l || mine !== seq) return
+      token ??= new l.AutocompleteSessionToken()
+      try {
+        // Restrict to where the store ships; Google takes at most 15 region codes, so a longer list means no restriction.
+        const { suggestions } = await l.AutocompleteSuggestion.fetchAutocompleteSuggestions({
+          input: query,
+          sessionToken: token,
+          ...(shipTo.length <= 15 ? { includedRegionCodes: shipTo.map((c) => c.toLowerCase()) } : {}),
+        })
+        if (mine !== seq) return
+        items = suggestions.map((x) => x.placePrediction).filter((x): x is Prediction => !!x).slice(0, 5)
+        active = -1
+        render()
+        status.textContent = items.length ? `${items.length} address suggestion${items.length === 1 ? '' : 's'}. Use the arrow keys to choose.` : ''
+      } catch {
+        items = []
+        close()
+      }
+    }
+
+    async function pick(i: number) {
+      const prediction = items[i]
+      close()
+      if (!prediction) return
+      try {
+        const place = prediction.toPlace()
+        await place.fetchFields({ fields: ['addressComponents'] })
+        fill(place.addressComponents ?? [])
+      } catch {
+        input.value = prediction.mainText?.text ?? input.value
+      }
+      token = null // a pick ends the billing session; the next keystroke starts a new one
+      items = []
+    }
+
+    function fill(components: NonNullable<Place['addressComponents']>) {
+      const get = (type: string, short = false) => {
+        const c = components.find((x) => x.types.includes(type))
+        return (short ? c?.shortText : c?.longText) ?? ''
+      }
+      const code = get('country', true).toUpperCase()
+      if (code && shipTo.includes(code)) {
+        if (country.value !== code) {
+          country.value = code
+          country.dispatchEvent(new Event('change', { bubbles: true }))
+        }
+      } else if (code) {
+        showErrors({ 'shipping_address.country': `We don't ship to ${get('country') || code}.` }, '')
+        return
+      }
+      const number = get('street_number')
+      const street = get('route') || get('premise')
+      input.value = (NUMBER_AFTER.has(code) ? [street, number] : [number, street]).filter(Boolean).join(' ') || input.value
+      const sub = get('subpremise')
+      const line2 = form.querySelector<HTMLInputElement>('#ship_line2')!
+      if (sub && !line2.value) line2.value = sub
+      form.querySelector<HTMLInputElement>('#ship_city')!.value = get('locality') || get('postal_town') || get('sublocality_level_1') || get('administrative_area_level_2')
+      const f = formats[code]
+      if (f?.regions) {
+        const short = get('administrative_area_level_1', true).toUpperCase()
+        const long = get('administrative_area_level_1').toLowerCase()
+        const hit = f.regions.find(([c, n]) => c === short || n.toLowerCase() === long)
+        ;(regionSelect as unknown as { value: string }).value = hit?.[0] ?? ''
+      } else {
+        regionInput.value = code === 'GB' ? get('administrative_area_level_2') : get('administrative_area_level_1')
+      }
+      postal.value = get('postal_code')
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    }
+
+    input.addEventListener('focus', () => void load(), { once: true })
+    input.addEventListener('input', () => {
+      clearTimeout(timer)
+      const q = input.value.trim()
+      if (q.length < 3) {
+        seq++
+        items = []
+        return close()
+      }
+      timer = setTimeout(() => void search(q), 250)
+    })
+    input.addEventListener('keydown', (e) => {
+      if (listEl.hidden || !items.length) return
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        active = (active + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length
+        render()
+      } else if (e.key === 'Enter' && active >= 0) {
+        e.preventDefault()
+        void pick(active)
+      } else if (e.key === 'Escape') {
+        e.preventDefault()
+        close()
+      }
+    })
+    input.addEventListener('blur', () => setTimeout(close, 150))
+    // pointerdown, not click: it fires before the input's blur, on touch screens too.
+    listEl.addEventListener('pointerdown', (e) => {
+      const li = (e.target as HTMLElement).closest<HTMLElement>('[role=option]')
+      if (!li) return
+      e.preventDefault()
+      void pick(Number(li.dataset.index))
+    })
+  }
+
+  const places = (window as unknown as { __checkoutConfig: { placesKey: string | null; shipTo: string[] } }).__checkoutConfig
+  const placesList = form.querySelector<HTMLElement>('[data-places-list]')
+  if (places.placesKey && placesList) setupPlaces(places.placesKey, places.shipTo, placesList)
 
   country.addEventListener('change', applyCountry)
   form.addEventListener('change', (e) => { if ((e.target as HTMLElement).matches('input[name=shipping_option]')) renderTotals() })
