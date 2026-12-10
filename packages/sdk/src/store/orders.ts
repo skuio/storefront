@@ -1,13 +1,14 @@
 import type { DbStatement } from '../db/driver'
 import { merchantNewOrderMail, orderConfirmationMail, refundIssuedMail, shippingConfirmationMail } from '../mail/templates'
-import type { Fulfillment, Money, Order, OrderRefund, OrderStatus, PaymentSettlement } from '../types'
+import type { Address, Fulfillment, Money, Order, OrderRefund, OrderStatus, PaymentSettlement } from '../types'
 import { chunk, placeholders, type StoreContext } from './context'
 import { newId } from './crypto'
 import { normalizeEmail } from './customers'
+import { billingReviewReasons, mergeAddressReview } from '../address-review'
 import { conflict, invalid, notFound } from './errors'
 import type { EventsService } from './events'
 import type { InventoryService } from './inventory'
-import { ORDER_SELECT, rowToFulfillment, rowToOrder, rowToRefund, type FulfillmentLineRow, type FulfillmentRow, type OrderLineRow, type OrderRow, type RefundRow } from './rows'
+import { addressReviewJson, ORDER_SELECT, rowToFulfillment, rowToOrder, rowToRefund, type FulfillmentLineRow, type FulfillmentRow, type OrderLineRow, type OrderRow, type RefundRow } from './rows'
 
 export interface PaymentRecord {
   provider: string
@@ -21,6 +22,8 @@ export interface PaymentRecord {
   settlement?: PaymentSettlement
   /** Live mode (true), test / sandbox mode (false), or unknown (null / omitted). */
   livemode?: boolean | null
+  /** The processor's billing address for the payer (country and postcode are what is read); compared with the ship-to. */
+  billingAddress?: Address | null
 }
 
 export interface FulfillmentInput {
@@ -302,19 +305,32 @@ export class OrdersService {
     const total = payment.adjustments?.total?.amount ?? payment.amount?.amount ?? order.subtotal.amount + order.shipping.amount + tax - discount
     const nextStatus: OrderStatus = order.status === 'pending_payment' || reopened ? 'paid' : order.status
     const settled = settlementColumns(order, payment.settlement, now)
+    // The billing comparison is written with the payment, in this batch: a consumer never reads a paid order without it.
+    const billingReasons = billingReviewReasons(order.shippingAddress, payment.billingAddress)
+    const review = mergeAddressReview(order.addressReview, billingReasons, now)
     const statements: DbStatement[] = [
       this.ctx.db
         .prepare(
           `UPDATE orders SET status = ?, payment_status = 'paid', payment_provider = ?, payment_reference = ?, payment_method_label = ?, paid_at = ?,
-             payment_livemode = ?, discount = ?, tax = ?, total = ?, cancelled_at = ?, ${SETTLEMENT_SET}, updated_at = ? WHERE id = ?`
+             payment_livemode = ?, discount = ?, tax = ?, total = ?, cancelled_at = ?, address_review_json = ?, ${SETTLEMENT_SET}, updated_at = ? WHERE id = ?`
         )
-        .bind(nextStatus, payment.provider, payment.reference ?? null, payment.methodLabel ?? null, paidAt, livemodeColumn(payment.livemode), discount, tax, total, reopened ? null : order.cancelledAt, ...settled.values, now, id),
+        .bind(
+          nextStatus, payment.provider, payment.reference ?? null, payment.methodLabel ?? null, paidAt, livemodeColumn(payment.livemode), discount, tax, total,
+          reopened ? null : order.cancelledAt, addressReviewJson(review), ...settled.values, now, id
+        ),
       this.ctx.db
         .prepare(`INSERT INTO payments (id, order_id, provider, reference, status, amount, currency, method_label, created_at) VALUES (?, ?, ?, ?, 'paid', ?, ?, ?, ?)`)
         .bind(newId('pay'), id, payment.provider, payment.reference ?? null, total, order.currency, payment.methodLabel ?? null, now),
       ...this.inventory.adjustStatements(order.lines, -1),
       ...(reopened ? [this.events.statement(id, 'uncancelled', { reason: 'payment received', provider: payment.provider })] : []),
       this.events.statement(id, 'paid', { provider: payment.provider, reference: payment.reference ?? null, total, livemode: payment.livemode ?? null }),
+      ...(billingReasons.length
+        ? [this.events.statement(id, 'address_review_flagged', {
+            codes: billingReasons.map((r) => r.code),
+            billing_country: payment.billingAddress?.country ?? null,
+            billing_postal_code: payment.billingAddress?.postalCode ?? null,
+          })]
+        : []),
     ]
     await this.ctx.db.batch(statements)
     const updated = await this.require(id)

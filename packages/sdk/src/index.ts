@@ -18,4 +18,5 @@ export {
   quantityTier, quantityLabel,
   type DiscountCode, type PartnerProfile, type PublicDiscount, type QuantityDiscount, type ReferralSettings,
 } from './discounts'
-export { addressFormat, addressFormats, checkAddressFormat, type AddressFormat } from './address'
+export { addressFormat, addressFormats, checkAddressFormat, checkAddressCountry, lookalikeCountry, countryName, type AddressFormat } from './address'
+export { billingReviewReasons, validationReviewReasons, mergeAddressReview, addressReviewSummary } from './address-review'

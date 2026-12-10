@@ -77,6 +77,8 @@ buyer ──▶ store (Astro + its DB) ◀────────── Store A
 | `PUBLIC_SITE_URL` | Absolute origin for links in emails and processor return URLs. |
 | `ORDER_NOTIFICATION_EMAIL`, `CONTACT_NOTIFICATION_EMAIL` | Optional merchant addresses for paid orders and contact-form messages. |
 | `QUOTE_NOTIFICATION_EMAIL` | Optional merchant address for quote requests and answers; falls back to `ORDER_NOTIFICATION_EMAIL`. |
+| `GOOGLE_PLACES_BROWSER_KEY` | Optional (0.15.0+): Google Places suggestions on the checkout address line, filling city, state, postcode and country. A browser key rendered into the page: restrict it to the site's referrers and to Maps JavaScript API + Places API (New). Unset = the plain form. |
+| `GOOGLE_ADDRESS_VALIDATION_KEY` | Optional (0.15.0+): Google Address Validation when an order is placed. A server key restricted to the Address Validation API. Flags an address it cannot confirm (`address_review` → `address_unconfirmed`); never refuses an order; fails open after 2.5 s. Only the address fields are sent. |
 
 Local development on Cloudflare: `npm run db:migrate:local && npm run seed`, secrets in
 `.dev.vars`, then `npm run dev` (the platform proxy provides the local D1). On Node:

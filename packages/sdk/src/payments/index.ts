@@ -1,5 +1,5 @@
 import type { Store } from '../store'
-import type { Money, Order, PaymentSettlement, RefundStatus } from '../types'
+import type { Address, Money, Order, PaymentSettlement, RefundStatus } from '../types'
 import type { PaymentModeReport } from './livemode'
 export * from './livemode'
 
@@ -29,6 +29,12 @@ export type PaymentEvent =
       settlement?: PaymentSettlement
       /** The processor's live mode (Stripe `livemode`, PayPal live vs sandbox); omitted when it has none. */
       livemode?: boolean | null
+      /**
+       * The billing address the processor holds for the payer (Stripe: the charge's `billing_details.address`, else
+       * the card's country; PayPal: the payer's country). Compared with the shipping address when the order is
+       * marked paid (`address_review`). Only `country` and `postalCode` are read. Omitted when the processor has none.
+       */
+      billingAddress?: Address | null
     }
   | { type: 'failed'; orderId: string; provider: string; reference: string | null; reason?: string }
   /** The whole payment was given back. `reference` is the order's payment reference. */
@@ -355,6 +361,7 @@ export async function applyPaymentEvents(store: Store, events: PaymentEvent[]): 
             ...(event.adjustments ? { adjustments: event.adjustments } : {}),
             ...(event.settlement ? { settlement: event.settlement } : {}),
             ...(typeof event.livemode === 'boolean' ? { livemode: event.livemode } : {}),
+            ...(event.billingAddress ? { billingAddress: event.billingAddress } : {}),
           })
         )
         break

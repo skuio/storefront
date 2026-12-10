@@ -1,4 +1,4 @@
-import type { Address, Fulfillment, Money, Order, OrderLine, OrderRefund, OrderStatus, PaymentStatus, RefundLine, RefundStatus } from '../types'
+import type { Address, AddressReview, Fulfillment, Money, Order, OrderLine, OrderRefund, OrderStatus, PaymentStatus, RefundLine, RefundStatus } from '../types'
 import { parseJson } from './context'
 
 export interface OrderRow {
@@ -46,6 +46,7 @@ export interface OrderRow {
   discount_type?: string | null
   discount_label?: string | null
   discount_percent?: number | null
+  address_review_json?: string | null
 }
 
 export interface OrderLineRow {
@@ -159,6 +160,7 @@ export function rowToOrder(r: OrderRow, lines: OrderLineRow[], fulfillments: Ful
     customer: { id: r.customer_id, email: r.email, name: r.customer_name, phone: r.customer_phone },
     shippingAddress: parseJson<Address>(r.shipping_address_json, {}),
     billingAddress: r.billing_address_json ? parseJson<Address | null>(r.billing_address_json, null) : null,
+    addressReview: parseAddressReview(r.address_review_json),
     shippingMethod: r.shipping_method_code && r.shipping_method_name ? { code: r.shipping_method_code, name: r.shipping_method_name } : null,
     lines: lines.map((l) => rowToLine(l, r.currency)),
     fulfillments,
@@ -212,4 +214,19 @@ export function rowToRefund(r: RefundRow): OrderRefund {
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   }
+}
+
+/** The stored review JSON (snake_case, the Store API's shape) as an AddressReview; null when absent or unreadable. */
+export function parseAddressReview(raw: string | null | undefined): AddressReview | null {
+  const stored = parseJson<{ reasons?: unknown; flagged_at?: unknown } | null>(raw, null)
+  if (!stored || !Array.isArray(stored.reasons) || typeof stored.flagged_at !== 'string') return null
+  const reasons = stored.reasons.filter(
+    (r): r is AddressReview['reasons'][number] => !!r && typeof (r as { code?: unknown }).code === 'string' && typeof (r as { message?: unknown }).message === 'string'
+  )
+  return reasons.length ? { reasons: reasons.map((r) => ({ code: r.code, message: r.message })), flaggedAt: stored.flagged_at } : null
+}
+
+/** An AddressReview as stored: the Store API's own JSON, so the column reads the same as the field. */
+export function addressReviewJson(review: AddressReview | null): string | null {
+  return review ? JSON.stringify({ reasons: review.reasons.map((r) => ({ code: r.code, message: r.message })), flagged_at: review.flaggedAt }) : null
 }

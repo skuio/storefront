@@ -97,6 +97,7 @@ describe('Store API orders', () => {
       customer: { id: a.customer.id, email: 'ada@example.com', name: 'Ada Lovelace', phone: '+1 555 0100' },
       shipping_address: { name: 'Ada Lovelace', line1: '1 Analytical Way', line2: null, city: 'Austin', state: 'TX', postal_code: '78701', country: 'US' },
       billing_address: null,
+      address_review: null,
       shipping_method: { code: 'us', name: 'Free shipping (United States)' },
       lines: [{ id: a.lines[0]!.id, sku: 'VDCTOYTAC9504', name: products[0]!.name, quantity: 1, unit_amount: { amount: 109900, currency: 'USD' }, total_amount: { amount: 109900, currency: 'USD' }, fulfilled_quantity: 0 }],
       fulfillments: [],

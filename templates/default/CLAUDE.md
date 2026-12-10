@@ -169,6 +169,16 @@ quantities only. `CartBadge` sits in the header's `end` slot.
 checkout offers only that option to those countries and only the unscoped
 options to everyone else — enforced on the server, not just in the form.
 
+**Wrong-country addresses (SKU-9450).** Checkout refuses an address that belongs to
+another country than the one picked (a US state or ZIP under "United Kingdom":
+"Did you mean United States?"), pins the store's own countries atop the list, and
+shows "Shipping to <country> · <rate>" by the pay button. Two optional keys:
+`GOOGLE_PLACES_BROWSER_KEY` (address suggestions that fill every field, the country
+included; a referrer-restricted browser key) and `GOOGLE_ADDRESS_VALIDATION_KEY`
+(server-side; flags, never refuses). Orders whose address needs a look carry
+`address_review` on the Store API, a badge on `/admin/orders/` and a warning in the
+merchant email. Contract: `docs/store-api.md` → `address_review` in the kit repo.
+
 **The customer portal.** `/account/` emails a single-use sign-in link to any
 address that has ordered; the session is a hashed token in D1 behind one
 httpOnly cookie (`src/lib/account.ts`). `/account/orders/` lists history with

@@ -207,6 +207,25 @@ export interface AppliedDiscount {
   percentOff: number | null
 }
 
+/** Why an order's address needs a person to look at it before it ships. */
+export type AddressReviewCode = 'billing_country_mismatch' | 'billing_postcode_mismatch' | 'address_unconfirmed'
+
+export interface AddressReviewReason {
+  code: AddressReviewCode
+  /** A sentence for the person who ships it. */
+  message: string
+}
+
+/**
+ * Reasons to check an order's shipping address before shipping it (0.15.0+). Checkout still took the order: the
+ * format checks refuse what is clearly wrong, and these flag what only looks wrong.
+ */
+export interface AddressReview {
+  reasons: AddressReviewReason[]
+  /** ISO 8601: when the newest reason was added. */
+  flaggedAt: string
+}
+
 export interface Order {
   id: string
   /** Human order number, e.g. "1042". Sequential from 1001. */
@@ -232,6 +251,12 @@ export interface Order {
   customer: OrderCustomer
   shippingAddress: Address
   billingAddress: Address | null
+  /**
+   * Reasons to check the shipping address before shipping, or null when there is nothing to check. Written with the
+   * payment (billing comparison) and at checkout (address validation). Filled by every store read; optional so an
+   * Order built by hand still type-checks.
+   */
+  addressReview?: AddressReview | null
   shippingMethod: ShippingMethod | null
   lines: OrderLine[]
   fulfillments: Fulfillment[]

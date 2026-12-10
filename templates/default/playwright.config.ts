@@ -18,6 +18,9 @@ export default defineConfig({
       STORE_API_KEY: 'e2e-store-api-key-e2e-store-api-key',
       SESSION_SECRET: 'e2e-session-secret',
       PUBLIC_SITE_URL: 'http://localhost:4321',
+      // Turns on the checkout's address suggestions; e2e/checkout.spec.ts never lets the page reach Google (it
+      // blocks maps.googleapis.com, or serves a stub of google.maps), so the key is never used.
+      GOOGLE_PLACES_BROWSER_KEY: 'e2e-places-key',
     },
     url: 'http://localhost:4321',
     reuseExistingServer: true,

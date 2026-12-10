@@ -16,6 +16,7 @@ export default defineConfig({
     'mail/console': 'src/mail/console.ts',
     'mail/cloudflare': 'src/mail/cloudflare.ts',
     'db/sqlite': 'src/db/sqlite.ts',
+    'address-validation': 'src/address-validation.ts',
   },
   format: ['esm'],
   dts: true,

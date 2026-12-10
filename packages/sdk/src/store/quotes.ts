@@ -292,7 +292,7 @@ export class QuotesService {
     if (quote.status !== 'quoted' || !quote.total) throw conflict(quote.status === 'requested' ? 'This quote has not been priced yet' : `A ${quote.status} quote cannot be accepted`)
 
     const details: Record<string, string> = {}
-    const shipTo = checkShippingAddress(input.shippingAddress ?? quote.shippingAddress, details)
+    const shipTo = checkShippingAddress(input.shippingAddress ?? quote.shippingAddress, details, { shipToCountries: this.ctx.config.shipToCountries })
     if (Object.keys(details).length) throw invalid('A shipping address is needed to accept this quote', details)
 
     const now = this.ctx.now()

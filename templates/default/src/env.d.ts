@@ -16,6 +16,10 @@ interface StoreEnv {
   PUBLIC_SITE_URL?: string
   ORDER_NOTIFICATION_EMAIL?: string
   CONTACT_NOTIFICATION_EMAIL?: string
+  /** Optional: Google Places suggestions on the checkout address line (a referrer-restricted browser key). */
+  GOOGLE_PLACES_BROWSER_KEY?: string
+  /** Optional: Google Address Validation at checkout; flags unconfirmed addresses for review (a server key). */
+  GOOGLE_ADDRESS_VALIDATION_KEY?: string
 }
 
 type Runtime = import('@astrojs/cloudflare').Runtime<StoreEnv>

@@ -143,6 +143,7 @@ watermark by a minute and de-duplicate by `id`.
   "customer": { "id": "cus_…", "email": "…", "name": "…", "phone": "…" },
   "shipping_address": { "name", "line1", "line2", "city", "state", "postal_code", "country" },
   "billing_address": null,
+  "address_review": null,
   "shipping_method": { "code": "us", "name": "Free shipping (United States)" },
   "lines": [{ "id": "lin_…", "sku": "VDCANSX9005", "name": "…", "quantity": 1, "unit_amount": {…}, "total_amount": {…}, "fulfilled_quantity": 0 }],
   "fulfillments": [],
@@ -161,6 +162,40 @@ showing a bare amount: `type` is `code` (a discount code) or `quantity` (a quant
 fixed-amount code). It is `null` when nothing was taken off. A code and a tier never stack, and `discount_code`
 stays set for attribution even when the tier won, so read the type from here, not from `discount_code`. Orders
 placed before 0.14.0 carry the `type` with `label` and `percent_off` null.
+
+### `address_review`: check the address before shipping (0.15.0+)
+
+```json
+"address_review": null | {
+  "reasons": [ { "code": "billing_country_mismatch" | "billing_postcode_mismatch" | "address_unconfirmed", "message": "<human sentence>" } ],
+  "flagged_at": "<ISO 8601>"
+}
+```
+
+`null` means there is nothing to review. Otherwise each reason says, in a sentence meant for the person who ships
+the order, why its shipping address should be confirmed with the buyer first. **Hold the shipment until someone
+has.** `flagged_at` is when the newest reason was added. The field is on every order the Store API returns
+(`GET /orders`, `GET /orders/{id}`, the answers of `PATCH`, on both `/api/store/v1` and `/api/skuio/v1`).
+
+Why it exists: order SXC15034 (2026-12-02) was placed with the address "77 oak run ct, Byron, Georgia, 31008" and
+the country set to United Kingdom (one row above United States in the list; or browser autofill). The buyer paid
+international shipping, the card's billing address was US / 31008, and the parcel went to the UK and came back.
+The checkout now **refuses** what is clearly wrong: a postcode that does not fit the country's format, or a state or
+postcode that belongs to another country (a US state or ZIP, a Canadian province or `A1A 1A1` postal code) answers
+422 on `shipping_address.country`: *"This looks like a United States address. Did you mean United States?"*.
+`address_review` **flags** what only looks wrong, and never stops an order:
+
+| `code` | When |
+|---|---|
+| `billing_country_mismatch` | The processor's billing address for the payer (Stripe: the charge's `billing_details.address`, else the card's country; PayPal: the payer's country) is in another country than the shipping address. |
+| `billing_postcode_mismatch` | Also: the billing postcode **equals** the shipping postcode while the countries differ. That is the SXC15034 signature: almost always the buyer picked the wrong country. A different postcode in the same country is never a reason (people ship to work and family). |
+| `address_unconfirmed` | The store runs Google Address Validation (`GOOGLE_ADDRESS_VALIDATION_KEY`) and it could not confirm the address: incomplete, not deliverable as entered (USPS DPV for US addresses), a state, city or postcode that does not match the rest, or Google placing the address in a different country with confidence. `metadata.address_validation` is `confirmed`, `unconfirmed` (with `metadata.address_validation_notes`) or `unavailable` (the call failed or took over 2.5 s; the order went through unchecked). |
+
+The billing reasons are written **in the same database batch that marks the order paid**, so a consumer never reads
+a paid order whose review is still to come. `address_unconfirmed` is written when the order is placed. Manual,
+bitcoin and BTCPay payments carry no billing address and add no billing reasons. A consumer should treat an unknown
+`code` as a reason to review too: more may be added. The store also shows the review on its own `/admin/orders/`
+page and puts *"⚠ Address needs review before shipping: …"* at the top of the merchant's new-order email.
 
 Order status: `pending_payment | paid | processing | partially_fulfilled | fulfilled | cancelled | refunded`.
 
