@@ -523,13 +523,28 @@ const labelClass = 'block text-xs font-semibold tracking-wide text-ink uppercase
     function load(): Promise<PlacesLib | null> {
       loading ??= new Promise<PlacesLib | null>((resolve) => {
         const w = window as unknown as { google?: { maps?: { importLibrary?: (n: string) => Promise<unknown> } } }
-        const ready = () => w.google!.maps!.importLibrary!('places').then((l) => resolve(l as PlacesLib), () => resolve(null))
+        let started = false
+        const ready = () => {
+          if (started) return
+          started = true
+          w.google!.maps!.importLibrary!('places').then((l) => resolve(l as PlacesLib), () => resolve(null))
+        }
         if (w.google?.maps?.importLibrary) return void ready()
+        // With loading=async the bootstrap's onload fires BEFORE google.maps.importLibrary exists (measured live
+        // 2026-12-10: 0.15.0 resolved null there, cached it, and suggestions never appeared). Google's `callback` fires
+        // once it does; onload still covers a script that defines it synchronously, and 10 s gives up quietly (plain form).
+        const cb = '__sfPlacesReady'
+        ;(window as unknown as Record<string, () => void>)[cb] = () => (w.google?.maps?.importLibrary ? ready() : resolve(null))
         const script = document.createElement('script')
-        script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&loading=async&v=weekly`
+        script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&loading=async&v=weekly&callback=${cb}`
         script.async = true
-        script.onload = () => (w.google?.maps?.importLibrary ? ready() : resolve(null))
+        script.onload = () => {
+          if (w.google?.maps?.importLibrary) ready()
+        }
         script.onerror = () => resolve(null)
+        setTimeout(() => {
+          if (!started) resolve(null)
+        }, 10_000)
         document.head.appendChild(script)
       }).then((l) => (lib = l))
       return loading

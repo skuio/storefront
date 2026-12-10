@@ -280,8 +280,12 @@ test('checkout refuses a US address under another country and asks "did you mean
 
 // A stand-in for the Maps JavaScript API: google.maps.importLibrary('places') with the Places API (New) surface the
 // checkout uses. It records each suggestion request on window.__placesRequests.
+// It loads the way Google's does with loading=async: the script's onload fires while google.maps.importLibrary is still
+// undefined, and only later is it defined and the URL's &callback= called. Kit 0.15.0 read importLibrary at onload,
+// found nothing and gave up for the page; a stub that defined it up front could not see that (SKU-9450).
 const PLACES_STUB = `
 window.__placesRequests = []
+const callback = new URL(document.currentScript.src).searchParams.get('callback')
 const components = [
   { types: ['street_number'], longText: '77', shortText: '77' },
   { types: ['route'], longText: 'Oak Run Court', shortText: 'Oak Run Ct' },
@@ -294,13 +298,17 @@ const prediction = (main, secondary) => ({
   placeId: main, text: { text: main + ', ' + secondary }, mainText: { text: main }, secondaryText: { text: secondary },
   toPlace: () => ({ addressComponents: null, async fetchFields() { this.addressComponents = components } }),
 })
-window.google = { maps: { importLibrary: async (name) => name === 'places' ? {
-  AutocompleteSessionToken: class {},
-  AutocompleteSuggestion: { async fetchAutocompleteSuggestions(req) {
-    window.__placesRequests.push({ input: req.input, includedRegionCodes: req.includedRegionCodes, token: !!req.sessionToken })
-    return { suggestions: [{ placePrediction: prediction('77 Oak Run Court', 'Byron, GA, USA') }, { placePrediction: prediction('77 Oak Ridge Road', 'Macon, GA, USA') }] }
-  } },
-} : {} } }
+window.google = { maps: {} }
+setTimeout(() => {
+  window.google.maps.importLibrary = async (name) => name === 'places' ? {
+    AutocompleteSessionToken: class {},
+    AutocompleteSuggestion: { async fetchAutocompleteSuggestions(req) {
+      window.__placesRequests.push({ input: req.input, includedRegionCodes: req.includedRegionCodes, token: !!req.sessionToken })
+      return { suggestions: [{ placePrediction: prediction('77 Oak Run Court', 'Byron, GA, USA') }, { placePrediction: prediction('77 Oak Ridge Road', 'Macon, GA, USA') }] }
+    } },
+  } : {}
+  if (callback) window[callback]()
+}, 200)
 `
 
 test('address suggestions fill the whole address and set the country, by keyboard', async ({ page }) => {
