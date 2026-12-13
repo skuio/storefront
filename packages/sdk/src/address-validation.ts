@@ -133,9 +133,13 @@ export function interpretGoogleValidation(raw: unknown, givenCountry: string): A
   const problems: string[] = []
   const v = result.verdict
   const missing = (result.address?.missingComponentTypes ?? []).map((t) => COMPONENT_LABELS[t] ?? t.replace(/_/g, ' '))
-  if (v.addressComplete !== true) problems.push(missing.length ? `the address is incomplete (no ${missing.join(', ')})` : 'the address is incomplete')
-  if (v.possibleNextAction === 'FIX') problems.push('it may not be deliverable as entered')
   const dpv = result.uspsData?.dpvConfirmation
+  // USPS confirming delivery to the exact unit, with Google suggesting ACCEPT, outranks a missing addressComplete:
+  // Google withholds it for text it could not place, such as a unit typed on both lines (VLD4212, "Unit 10" twice).
+  const uspsConfirmed = dpv === 'Y' && v.possibleNextAction === 'ACCEPT'
+  if (v.addressComplete !== true && (missing.length > 0 || !uspsConfirmed))
+    problems.push(missing.length ? `the address is incomplete (no ${missing.join(', ')})` : 'the address is incomplete')
+  if (v.possibleNextAction === 'FIX') problems.push('it may not be deliverable as entered')
   if (dpv === 'N') problems.push('USPS cannot deliver to it')
   else if (dpv === 'D') problems.push('USPS needs an apartment or suite number')
   for (const c of result.address?.addressComponents ?? []) {

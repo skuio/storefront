@@ -294,6 +294,26 @@ describe('Google Address Validation adapter', () => {
     expect(validationReviewReasons(r, { country: 'GB' })[0]!.code).toBe('address_unconfirmed')
   })
 
+  it('trusts a USPS-confirmed address Google would accept, even when it is not marked complete', () => {
+    // Google's answer for VLD4212: "201 College Blvd E Unit 10" with "Unit 10" again on line 2.
+    const answer = (dpvConfirmation: string, possibleNextAction: string, missingComponentTypes?: string[]) => ({
+      result: {
+        verdict: { hasUnconfirmedComponents: true, hasInferredComponents: true, possibleNextAction },
+        address: {
+          postalAddress: { regionCode: 'US' },
+          unconfirmedComponentTypes: ['subpremise', 'route'],
+          ...(missingComponentTypes ? { missingComponentTypes } : {}),
+          addressComponents: [{ componentType: 'country', confirmationLevel: 'CONFIRMED' }],
+        },
+        uspsData: { dpvConfirmation },
+      },
+    })
+    expect(interpretGoogleValidation(answer('Y', 'ACCEPT'), 'US')).toEqual({ provider: 'google', confirmed: true, problems: [], otherCountry: null })
+    expect(interpretGoogleValidation(answer('Y', 'CONFIRM'), 'US').problems).toEqual(['the address is incomplete'])
+    expect(interpretGoogleValidation(answer('S', 'ACCEPT'), 'US').problems).toEqual(['the address is incomplete'])
+    expect(interpretGoogleValidation(answer('Y', 'ACCEPT', ['postal_code']), 'US').problems).toEqual(['the address is incomplete (no postal code)'])
+  })
+
   it('names another country only when Google confirmed it', () => {
     const answer = (level: string) => ({
       result: { verdict: { addressComplete: true }, address: { postalAddress: { regionCode: 'US' }, addressComponents: [{ componentType: 'country', confirmationLevel: level }] } },
