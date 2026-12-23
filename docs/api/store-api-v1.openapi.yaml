@@ -477,6 +477,7 @@ components:
         shipped_at: { type: [string, 'null'], format: date-time }
         lines: { type: array, minItems: 1, items: { type: object, required: [sku, quantity], properties: { sku: { type: string }, quantity: { type: integer, minimum: 1 } } } }
         notify_customer: { type: boolean, default: true }
+        notify_copy_to: { type: [string, 'null'], format: email, maxLength: 254, description: Also send the shipping email to this address as a separate message. Ignored when notify_customer is false. }
     Refund:
       type: object
       properties:

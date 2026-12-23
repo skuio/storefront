@@ -268,7 +268,9 @@ not fit for the host); it is not part of the Store API.
 ```
 Returns `201` with the fulfilment the first time and `200` with the same one on redelivery.
 The store raises `fulfilled_quantity` on the lines, moves the order to `partially_fulfilled`
-or `fulfilled`, and emails the buyer once per fulfilment.
+or `fulfilled`, and emails the buyer once per fulfilment. Optional `notify_copy_to` (0.16.0+) is an email
+address that gets the same shipping email as a separate message, so the buyer never sees it; it is ignored
+when `notify_customer` is `false`, and a failed copy never affects the buyer's email.
 
 ### Refunds (0.12.0+)
 

@@ -182,6 +182,47 @@ describe('Store API orders', () => {
     expect(malformed.body.error.details).toEqual({ external_id: 'is required', lines: 'must be a non-empty array' })
     expect((await api('POST', `/orders/ord_nope/fulfillments`, body)).status).toBe(404)
   })
+
+  it('copies the shipping email to notify_copy_to as a separate message', async () => {
+    const { store, mail } = rig()
+    await seed(store)
+    const order = await placeOrder(store, { items: [{ sku: 'VDCTOYTAC9504', quantity: 3 }] })
+    const buyer = order.customer.email
+    const api = client(store)
+    const ship = (external_id: string, extra: Record<string, unknown>) =>
+      api('POST', `/orders/${order.id}/fulfillments`, { external_id, tracking_number: '1Z9', lines: [{ sku: 'VDCTOYTAC9504', quantity: 1 }], ...extra })
+
+    const bad = await ship('sof_1', { notify_copy_to: 'not-an-email' })
+    expect(bad.status).toBe(422)
+    expect(bad.body.error.details).toEqual({ notify_copy_to: 'must be an email address' })
+    expect(mail.sent).toHaveLength(0)
+
+    expect((await ship('sof_1', { notify_copy_to: 'sales@store.test' })).status).toBe(201)
+    expect(mail.sent.map((m) => m.to)).toEqual([buyer, 'sales@store.test'])
+    expect(mail.sent[1]!.subject).toBe(mail.sent[0]!.subject)
+    expect(mail.sent[1]!.html).toBe(mail.sent[0]!.html)
+
+    // A redelivery sends nothing, no copy goes out when the buyer is not emailed, and blank means no copy.
+    await ship('sof_1', { notify_copy_to: 'sales@store.test' })
+    await ship('sof_2', { notify_copy_to: 'sales@store.test', notify_customer: false })
+    expect(mail.sent).toHaveLength(2)
+    await ship('sof_3', { notify_copy_to: null })
+    expect(mail.sent.map((m) => m.to)).toEqual([buyer, 'sales@store.test', buyer])
+  })
+
+  it('still records the shipment and the buyer email when the copy fails', async () => {
+    const { store, mail } = rig()
+    await seed(store)
+    const order = await placeOrder(store, { items: [{ sku: 'VDCTOYTAC9504', quantity: 1 }] })
+    const send = mail.send.bind(mail)
+    mail.send = async (m) => {
+      if (m.to === 'sales@store.test') throw new Error('copy bounced')
+      await send(m)
+    }
+    const res = await client(store)('POST', `/orders/${order.id}/fulfillments`, { external_id: 'sof_1', lines: [{ sku: 'VDCTOYTAC9504', quantity: 1 }], notify_copy_to: 'sales@store.test' })
+    expect(res.status).toBe(201)
+    expect(mail.sent.map((m) => m.to)).toEqual([order.customer.email])
+  })
 })
 
 describe('Store API housekeeping', () => {
