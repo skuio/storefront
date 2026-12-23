@@ -35,6 +35,8 @@ export interface FulfillmentInput {
   shipped_at?: string | null
   lines: { sku: string; quantity: number }[]
   notify_customer?: boolean
+  /** Sent the same shipping email as a separate message (the buyer never sees it), only when the buyer is emailed. */
+  notify_copy_to?: string | null
 }
 
 /** Processor checkouts still unpaid after this long are treated as abandoned. */
@@ -462,7 +464,7 @@ export class OrdersService {
 
     const updated = await this.require(id)
     const fulfillment = updated.fulfillments.find((f) => f.id === fulfillmentId)!
-    if (input.notify_customer !== false) await this.notifyShipped(updated, fulfillment)
+    if (input.notify_customer !== false) await this.notifyShipped(updated, fulfillment, input.notify_copy_to)
     return { order: updated, fulfillment, created: true }
   }
 
@@ -485,9 +487,12 @@ export class OrdersService {
     await this.send(order.id, 'order_received', order.customer.email, orderConfirmationMail(order, this.mailContext()))
   }
 
-  async notifyShipped(order: Order, fulfillment: Fulfillment): Promise<void> {
-    const sent = await this.send(order.id, 'shipping_confirmation', order.customer.email, shippingConfirmationMail(order, fulfillment, this.mailContext()))
+  /** The buyer's shipping email, plus the merchant's copy when the operations system asked for one. A failed copy never affects the buyer's. */
+  async notifyShipped(order: Order, fulfillment: Fulfillment, copyTo?: string | null): Promise<void> {
+    const mail = shippingConfirmationMail(order, fulfillment, this.mailContext())
+    const sent = await this.send(order.id, 'shipping_confirmation', order.customer.email, mail)
     if (sent) await this.ctx.db.prepare(`UPDATE fulfillments SET notified_at = ? WHERE id = ?`).bind(this.ctx.now(), fulfillment.id).run()
+    if (sent && copyTo) await this.send(order.id, 'shipping_confirmation_copy', copyTo, mail, order.customer.email)
   }
 
   /** The buyer's refund notice. Logged and recorded like every other email; never thrown. */

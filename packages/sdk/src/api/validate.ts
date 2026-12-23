@@ -1,3 +1,4 @@
+import { EMAIL } from '../store/checkout'
 import type { CategoryInput, ProductInput } from '../store/catalog'
 import type { InventoryItemInput } from '../store/inventory'
 import type { FulfillmentInput } from '../store/orders'
@@ -260,6 +261,8 @@ export function validateFulfillment(body: Record<string, unknown>): FulfillmentI
   if (trackingUrl && !/^https?:\/\//.test(trackingUrl)) details.tracking_url = 'must be an absolute http(s) URL'
   const shippedAt = isoDate(details, body.shipped_at, 'shipped_at')
   if (body.notify_customer !== undefined && typeof body.notify_customer !== 'boolean') details.notify_customer = 'must be a boolean'
+  const copyTo = str(details, body, 'notify_copy_to', 'notify_copy_to', { nullable: true, max: 254 })?.trim()
+  if (copyTo && !EMAIL.test(copyTo)) details.notify_copy_to = 'must be an email address'
   const lines: { sku: string; quantity: number }[] = []
   if (!Array.isArray(body.lines) || body.lines.length === 0) details.lines = 'must be a non-empty array'
   else
@@ -278,6 +281,7 @@ export function validateFulfillment(body: Record<string, unknown>): FulfillmentI
     shipped_at: shippedAt ?? null,
     lines,
     notify_customer: body.notify_customer === undefined ? true : (body.notify_customer as boolean),
+    notify_copy_to: copyTo || null,
   }
 }
 
