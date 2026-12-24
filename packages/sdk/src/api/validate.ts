@@ -263,13 +263,14 @@ export function validateFulfillment(body: Record<string, unknown>): FulfillmentI
   if (body.notify_customer !== undefined && typeof body.notify_customer !== 'boolean') details.notify_customer = 'must be a boolean'
   const copyTo = str(details, body, 'notify_copy_to', 'notify_copy_to', { nullable: true, max: 254 })?.trim()
   if (copyTo && !EMAIL.test(copyTo)) details.notify_copy_to = 'must be an email address'
-  const lines: { sku: string; quantity: number }[] = []
+  const lines: FulfillmentInput['lines'] = []
   if (!Array.isArray(body.lines) || body.lines.length === 0) details.lines = 'must be a non-empty array'
   else
     body.lines.forEach((raw, i) => {
       if (!isObject(raw) || !isString(raw.sku) || !raw.sku.trim()) details[`lines.${i}.sku`] = 'is required'
       if (!isObject(raw) || !isInt(raw.quantity) || raw.quantity < 1) details[`lines.${i}.quantity`] = 'must be an integer of at least 1'
-      if (isObject(raw) && isString(raw.sku) && isInt(raw.quantity) && raw.quantity >= 1) lines.push({ sku: raw.sku.trim(), quantity: raw.quantity })
+      if (isObject(raw) && raw.extra_parcel !== undefined && typeof raw.extra_parcel !== 'boolean') details[`lines.${i}.extra_parcel`] = 'must be a boolean'
+      if (isObject(raw) && isString(raw.sku) && isInt(raw.quantity) && raw.quantity >= 1) lines.push({ sku: raw.sku.trim(), quantity: raw.quantity, extra_parcel: raw.extra_parcel === true })
     })
   finish(details, 'Invalid fulfillment payload')
   return {

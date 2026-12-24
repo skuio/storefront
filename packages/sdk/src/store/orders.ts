@@ -33,7 +33,11 @@ export interface FulfillmentInput {
   tracking_number?: string | null
   tracking_url?: string | null
   shipped_at?: string | null
-  lines: { sku: string; quantity: number }[]
+  /**
+   * `extra_parcel`: this parcel carries more of units an earlier shipment already counted (the second box of one
+   * bundle). It is recorded and emailed, and counts nothing towards the order.
+   */
+  lines: { sku: string; quantity: number; extra_parcel?: boolean }[]
   notify_customer?: boolean
   /** Sent the same shipping email as a separate message (the buyer never sees it), only when the buyer is emailed. */
   notify_copy_to?: string | null
@@ -433,10 +437,20 @@ export class OrdersService {
 
     const details: Record<string, string> = {}
     const merged = new Map<string, number>()
+    const extra = new Map<string, number>()
     input.lines.forEach((l, i) => {
       const line = order.lines.find((ol) => ol.sku === l.sku)
       if (!line) {
         details[`lines.${i}.sku`] = `is not on this order`
+        return
+      }
+      if ((l.extra_parcel ? merged : extra).has(l.sku)) {
+        details[`lines.${i}.extra_parcel`] = `must be the same on every line of ${l.sku}`
+        return
+      }
+      if (l.extra_parcel) {
+        extra.set(l.sku, (extra.get(l.sku) ?? 0) + l.quantity)
+        if (extra.get(l.sku)! > line.fulfilledQuantity) details[`lines.${i}.quantity`] = `exceeds the ${line.fulfilledQuantity} fulfilled unit(s) of ${l.sku} an extra parcel can belong to`
         return
       }
       merged.set(l.sku, (merged.get(l.sku) ?? 0) + l.quantity)
@@ -455,6 +469,9 @@ export class OrdersService {
     for (const [sku, quantity] of merged) {
       statements.push(this.ctx.db.prepare(`INSERT INTO fulfillment_lines (fulfillment_id, sku, quantity) VALUES (?, ?, ?)`).bind(fulfillmentId, sku, quantity))
       statements.push(this.ctx.db.prepare(`UPDATE order_lines SET fulfilled_quantity = fulfilled_quantity + ? WHERE order_id = ? AND sku = ?`).bind(quantity, id, sku))
+    }
+    for (const [sku, quantity] of extra) {
+      statements.push(this.ctx.db.prepare(`INSERT INTO fulfillment_lines (fulfillment_id, sku, quantity, extra_parcel) VALUES (?, ?, ?, 1)`).bind(fulfillmentId, sku, quantity))
     }
     const allDone = order.lines.every((l) => l.fulfilledQuantity + (merged.get(l.sku) ?? 0) >= l.quantity)
     const nextStatus: OrderStatus = allDone ? 'fulfilled' : 'partially_fulfilled'

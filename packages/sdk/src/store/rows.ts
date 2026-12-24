@@ -79,6 +79,7 @@ export interface FulfillmentLineRow {
   fulfillment_id: string
   sku: string
   quantity: number
+  extra_parcel: number
 }
 
 export const ORDER_SELECT = `SELECT o.*, c.name AS customer_name, c.phone AS customer_phone FROM orders o JOIN customers c ON c.id = o.customer_id`
@@ -116,7 +117,7 @@ export function rowToFulfillment(r: FulfillmentRow, lines: FulfillmentLineRow[])
     trackingNumber: r.tracking_number,
     trackingUrl: r.tracking_url,
     shippedAt: r.shipped_at,
-    lines: lines.map((l) => ({ sku: l.sku, quantity: l.quantity })),
+    lines: lines.map((l) => ({ sku: l.sku, quantity: l.quantity, ...(l.extra_parcel ? { extraParcel: true } : {}) })),
     createdAt: r.created_at,
   }
 }

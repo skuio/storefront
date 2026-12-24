@@ -272,6 +272,12 @@ or `fulfilled`, and emails the buyer once per fulfilment. Optional `notify_copy_
 address that gets the same shipping email as a separate message, so the buyer never sees it; it is ignored
 when `notify_customer` is `false`, and a failed copy never affects the buyer's email.
 
+A quantity above what is still unfulfilled is refused with `422`. When one sold unit ships in several boxes (a
+bundle), report it once as usual, and send each later box with `"extra_parcel": true` on that line (0.17.0+; older
+stores ignore the flag and answer `422`). Its `quantity` is the units the parcel belongs to, which must already be
+fulfilled. The store records the shipment and emails its tracking, but raises nothing: `fulfilled_quantity` and the
+order status stay as they are. A box can mix extra-parcel lines with newly shipped ones, for different SKUs.
+
 ### Refunds (0.12.0+)
 
 The store refunds through the processor that took the payment, so an operations system never holds

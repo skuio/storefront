@@ -177,6 +177,8 @@ export interface OrderLine {
 export interface FulfillmentLine {
   sku: string
   quantity: number
+  /** Another parcel of units an earlier shipment already counted, such as the second box of one bundle. */
+  extraParcel?: boolean
 }
 
 export interface Fulfillment {

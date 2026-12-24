@@ -26,7 +26,7 @@ export interface ApiFulfillment {
   tracking_number: string | null
   tracking_url: string | null
   shipped_at: string | null
-  lines: { sku: string; quantity: number }[]
+  lines: { sku: string; quantity: number; extra_parcel?: true }[]
   created_at: string
 }
 
@@ -216,7 +216,7 @@ export function serializeFulfillment(f: Fulfillment): ApiFulfillment {
     tracking_number: f.trackingNumber,
     tracking_url: f.trackingUrl,
     shipped_at: f.shippedAt,
-    lines: f.lines.map((l) => ({ sku: l.sku, quantity: l.quantity })),
+    lines: f.lines.map((l) => ({ sku: l.sku, quantity: l.quantity, ...(l.extraParcel ? { extra_parcel: true as const } : {}) })),
     created_at: f.createdAt,
   }
 }

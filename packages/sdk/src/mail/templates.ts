@@ -113,8 +113,14 @@ export function shippingConfirmationMail(order: Order, fulfillment: Fulfillment,
   const shipped = fulfillment.lines
     .map((fl) => {
       const line = order.lines.find((l) => l.sku === fl.sku)
-      return { name: line?.name ?? fl.sku, sku: fl.sku, quantity: fl.quantity }
+      return { name: line?.name ?? fl.sku, sku: fl.sku, quantity: fl.quantity, extraParcel: fl.extraParcel === true }
     })
+  const onlyExtra = shipped.length > 0 && shipped.every((s) => s.extraParcel)
+  const what = onlyExtra
+    ? 'another parcel of your order'
+    : shipped.length === order.lines.length && shipped.every((s) => !s.extraParcel && (order.lines.find((l) => l.sku === s.sku)?.quantity ?? 0) === s.quantity)
+      ? 'your order'
+      : 'part of your order'
   const tracking = fulfillment.trackingNumber
     ? fulfillment.trackingUrl
       ? `<a href="${escapeHtml(fulfillment.trackingUrl)}" style="color:#0f6fff">${escapeHtml(fulfillment.trackingNumber)}</a>`
@@ -125,17 +131,17 @@ export function shippingConfirmationMail(order: Order, fulfillment: Fulfillment,
   const html = layout(
     config,
     `Order ${number} is on its way`,
-    `<p style="margin:0 0 16px;font-size:14px">Good news — ${shipped.length === order.lines.length && shipped.every((s) => (order.lines.find((l) => l.sku === s.sku)?.quantity ?? 0) === s.quantity) ? 'your order' : 'part of your order'} has shipped${carrier ? ` with ${escapeHtml(carrier)}` : ''}.</p>
+    `<p style="margin:0 0 16px;font-size:14px">Good news — ${what} has shipped${carrier ? ` with ${escapeHtml(carrier)}` : ''}.</p>
 ${tracking ? `<p style="margin:0 0 16px;font-size:14px">Tracking number: ${tracking}</p>` : ''}
-<ul style="padding-left:18px;font-size:14px;margin:0 0 16px">${shipped.map((s) => `<li>${s.quantity} × ${escapeHtml(s.name)} <span style="color:#666">(${escapeHtml(s.sku)})</span></li>`).join('')}</ul>
+<ul style="padding-left:18px;font-size:14px;margin:0 0 16px">${shipped.map((s) => `<li>${s.quantity} × ${escapeHtml(s.name)} <span style="color:#666">(${escapeHtml(s.sku)})</span>${s.extraParcel ? ', another parcel' : ''}</li>`).join('')}</ul>
 <p style="margin:0;font-size:14px"><a href="${escapeHtml(portalUrl)}" style="color:#0f6fff">Track it in your account</a></p>`,
     contactFooter(config)
   )
   const text = [
-    `${config.name} — order ${number} has shipped${carrier ? ` with ${carrier}` : ''}`,
+    `${config.name} — ${onlyExtra ? 'another parcel of ' : ''}order ${number} has shipped${carrier ? ` with ${carrier}` : ''}`,
     '',
     ...(fulfillment.trackingNumber ? [`Tracking: ${fulfillment.trackingNumber}${fulfillment.trackingUrl ? ` (${fulfillment.trackingUrl})` : ''}`, ''] : []),
-    ...shipped.map((s) => `${s.quantity} × ${s.name} (${s.sku})`),
+    ...shipped.map((s) => `${s.quantity} × ${s.name} (${s.sku})${s.extraParcel ? ', another parcel' : ''}`),
     '',
     `Track it in your account: ${portalUrl}`,
   ].join('\n')

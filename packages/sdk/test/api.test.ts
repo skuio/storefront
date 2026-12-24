@@ -210,6 +210,56 @@ describe('Store API orders', () => {
     expect(mail.sent.map((m) => m.to)).toEqual([buyer, 'sales@store.test', buyer])
   })
 
+  it('records an extra parcel of units that already shipped and emails its tracking (SKU-9891)', async () => {
+    const { store, mail } = rig()
+    await seed(store)
+    const order = await placeOrder(store, { items: [{ sku: 'VDCTOYTAC9504', quantity: 1 }, { sku: 'VDCTOYSUP9302', quantity: 1 }] })
+    const api = client(store)
+    const ship = (external_id: string, tracking_number: string, lines: Record<string, unknown>[]) => api('POST', `/orders/${order.id}/fulfillments`, { external_id, tracking_number, lines })
+    const current = async () => (await api('GET', `/orders/${order.id}`)).body.data
+    const fulfilled = async () => (await current()).lines.map((l: { fulfilled_quantity: number }) => l.fulfilled_quantity)
+    const extra = { sku: 'VDCTOYTAC9504', quantity: 1, extra_parcel: true }
+
+    // Nothing of that line has shipped yet, so the parcel belongs to nothing.
+    const early = await ship('sof_0', '1ZEARLY', [extra])
+    expect(early.status).toBe(422)
+    expect(early.body.error.details).toEqual({ 'lines.0.quantity': expect.stringContaining('exceeds the 0 fulfilled') })
+    const malformed = await ship('sof_0', '1ZEARLY', [{ ...extra, extra_parcel: 'yes' }])
+    expect(malformed.body.error.details).toEqual({ 'lines.0.extra_parcel': 'must be a boolean' })
+    expect(mail.sent).toHaveLength(0)
+
+    expect((await ship('sof_1', '1ZFIRST', [{ sku: 'VDCTOYTAC9504', quantity: 1 }])).body.data.lines).toEqual([{ sku: 'VDCTOYTAC9504', quantity: 1 }])
+
+    const second = await ship('sof_2', '1ZSECOND', [extra])
+    expect(second.status).toBe(201)
+    expect(second.body.data.lines).toEqual([extra])
+    expect(mail.sent).toHaveLength(2)
+    expect(mail.sent[1]!.text).toContain('1ZSECOND')
+    expect(mail.sent[1]!.text).toContain('(VDCTOYTAC9504), another parcel')
+    expect(mail.sent[1]!.html).toContain('another parcel of your order')
+
+    // It counts nothing: the other line is still owed.
+    expect((await current()).status).toBe('partially_fulfilled')
+    expect(await fulfilled()).toEqual([1, 0])
+
+    // A redelivery is still a no-op.
+    expect((await ship('sof_2', '1ZSECOND', [extra])).status).toBe(200)
+    expect(mail.sent).toHaveLength(2)
+
+    const both = await ship('sof_3', '1ZBOTH', [extra, { sku: 'VDCTOYTAC9504', quantity: 1 }])
+    expect(both.body.error.details).toMatchObject({ 'lines.1.extra_parcel': expect.stringContaining('same') })
+
+    // One box can hold an extra parcel and newly shipped units; the latter complete the order.
+    expect((await ship('sof_3', '1ZTHIRD', [extra, { sku: 'VDCTOYSUP9302', quantity: 1 }])).status).toBe(201)
+    expect((await current()).status).toBe('fulfilled')
+    expect(await fulfilled()).toEqual([1, 1])
+
+    // A later parcel is accepted on a finished order, which stays finished.
+    expect((await ship('sof_4', '1ZFOURTH', [extra])).status).toBe(201)
+    expect((await current()).status).toBe('fulfilled')
+    expect((await current()).fulfillments).toHaveLength(4)
+  })
+
   it('still records the shipment and the buyer email when the copy fails', async () => {
     const { store, mail } = rig()
     await seed(store)
