@@ -101,7 +101,7 @@ const statusText: Record<typeof order.status, string> = {
                     Tracking {f.trackingUrl ? <a href={f.trackingUrl} class="font-semibold text-accent hover:underline" rel="noopener">{f.trackingNumber}</a> : <strong class="text-ink">{f.trackingNumber}</strong>}
                   </p>
                 )}
-                <p class="mt-1 text-body/70">{f.lines.map((l) => `${l.quantity} × ${order.lines.find((ol) => ol.sku === l.sku)?.name ?? l.sku}`).join(', ')}</p>
+                <p class="mt-1 text-body/70">{f.lines.map((l) => `${l.quantity} × ${order.lines.find((ol) => ol.sku === l.sku)?.name ?? l.sku}${l.extraParcel ? ' (another parcel)' : ''}`).join(', ')}</p>
               </li>
             ))}
           </ul>
